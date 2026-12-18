@@ -8,6 +8,7 @@ public sealed class Startup(IConfiguration config, IWebHostEnvironment environme
         services.AddApplication(config);
         services.AddSecurity(config, environment.IsDevelopment());
     }
+
     public async Task<bool> ConfigureAsync(WebApplication app, string[] args)
     {
         await using var scope = app.Services.CreateAsyncScope();

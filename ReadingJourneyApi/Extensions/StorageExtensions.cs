@@ -4,19 +4,27 @@ public static class StorageExtensions
     public static string Need(this IConfiguration cfg, string key) => !string.IsNullOrWhiteSpace(cfg[key]) ? cfg[key]! : throw new InvalidOperationException($"Missing {key.Replace(":", "__")}");
     public static void AddStorage(this IServiceCollection services, IConfiguration cfg)
     {
-        services.AddSingleton<IMongoDatabase>(_ =>
-       {
-           var settings = new MongoClientSettings
-           {
-               Server = new(cfg.Need("Mongo:Host"), cfg.GetValue<int>("Mongo:Port")),
-               Credential = MongoCredential.CreateCredential(cfg.Need("Mongo:AuthSource"), cfg.Need("Mongo:Username"), cfg.Need("Mongo:Password")),
-               UseTls = cfg.GetValue<bool>("Mongo:Tls"),
-               ServerSelectionTimeout = TimeSpan.FromSeconds(5)
-           };
-           return new MongoClient(settings).GetDatabase(cfg.Need("Mongo:Database"));
-       });
-        services.AddSingleton<IDriver>(_ => GraphDatabase.Driver(cfg.Need("Memgraph:BoltUri"), AuthTokens.Basic(cfg.Need("Memgraph:Username"), cfg.Need("Memgraph:Password"))));
-
+        services.AddOptions<MongoOptions>().Bind(cfg.GetSection("Mongo")).Validate(o =>
+        o.Port is > 0 and <= 65535 && !new[] { o.Host, o.Database, o.AuthSource, o.Username, o.Password }.Any(string.IsNullOrWhiteSpace), "Check Mongo__Username, Mongo__Password and Mongo settings.");
+        services.AddOptions<MemgraphOptions>().Bind(cfg.GetSection("Memgraph")).Validate(o =>
+        Uri.TryCreate(o.BoltUri, UriKind.Absolute, out _) && !string.IsNullOrWhiteSpace(o.Username) && !string.IsNullOrWhiteSpace(o.Password), "Check Memgraph__Username, Memgraph__Password and BoltUri.");
+        services.AddSingleton<IMongoClient>(sp =>
+        {
+            var o = sp.GetRequiredService<IOptions<MongoOptions>>().Value;
+            return new MongoClient(new MongoClientSettings
+            {
+                Server = new(o.Host, o.Port),
+                Credential = MongoCredential.CreateCredential(o.AuthSource, o.Username, o.Password),
+                UseTls = o.Tls,
+                ServerSelectionTimeout = TimeSpan.FromSeconds(5)
+            });
+        });
+        services.AddSingleton<IMongoDatabase>(sp => sp.GetRequiredService<IMongoClient>().GetDatabase(sp.GetRequiredService<IOptions<MongoOptions>>().Value.Database));
+        services.AddSingleton<IDriver>(sp =>
+        {
+            var o = sp.GetRequiredService<IOptions<MemgraphOptions>>().Value;
+            return GraphDatabase.Driver(o.BoltUri, AuthTokens.Basic(o.Username, o.Password));
+        });
         services.AddSingleton<MongoContext>();
         services.AddSingleton<MongoInitializer>();
         services.AddSingleton<IGraphInitializer, MemgraphInitializer>();

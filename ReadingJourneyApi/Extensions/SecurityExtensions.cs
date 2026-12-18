@@ -41,7 +41,14 @@ public static class SecurityExtensions
                     if (string.IsNullOrEmpty(context.Token)) context.NoResult();
                     return Task.CompletedTask;
                 },
-                OnTokenValidated = Validate
+                OnTokenValidated = Validate,
+                OnAuthenticationFailed = context =>
+                {
+                    context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("Authentication").LogWarning("JWT validation failed [{TraceId}]\n{StackTrace}",
+                            context.HttpContext.TraceIdentifier, ErrorLog.Stack(context.Exception));
+                    return Task.CompletedTask;
+                }
             };
         });
         services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
@@ -56,7 +63,7 @@ public static class SecurityExtensions
             o.RejectionStatusCode = 429;
             o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
             {
-                var strict = ctx.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?.ActionName is "Login" or "Verify" or "Password";
+                var strict = ctx.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?.ActionName is "Login" or "Register" or "Verify" or "Password";
                 return RateLimitPartition.GetFixedWindowLimiter($"{ctx.Connection.RemoteIpAddress}:{strict}", _ => new() { Window = TimeSpan.FromMinutes(1), PermitLimit = strict ? 12 : 180, QueueLimit = 0 });
             });
         });
@@ -68,8 +75,8 @@ public static class SecurityExtensions
     }
     public static void UseSecurity(this WebApplication app, bool local)
     {
-        app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseMiddleware<ExceptionMiddleware>();
+        app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseStatusCodePages();
         if (!local)
         {
@@ -80,6 +87,16 @@ public static class SecurityExtensions
         app.UseRateLimiter();
 
         app.UseMiddleware<XsrfMiddleware>();
+        // A missing endpoint must not trigger the fallback authorization challenge.
+        app.Use(async (ctx, next) =>
+        {
+            if (ctx.GetEndpoint() is null)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+            await next();
+        });
         app.UseAuthentication();
         app.UseAuthorization();
     }

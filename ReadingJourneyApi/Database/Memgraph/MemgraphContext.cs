@@ -1,5 +1,5 @@
 using Neo4j.Driver;
-public sealed class MemgraphContext(IDriver driver, IObjectLockManager locks) : IGraphExecutor
+public sealed class MemgraphContext(IDriver driver, IObjectLockManager locks, ILogger<MemgraphContext> logger) : IGraphExecutor
 {
     public async Task<List<T>> Run<T>(GraphCommand command, Func<IRecord, T> map, CancellationToken ct)
     {
@@ -16,13 +16,19 @@ public sealed class MemgraphContext(IDriver driver, IObjectLockManager locks) : 
                 rows = await cursor.ToListAsync(map);
                 ct.ThrowIfCancellationRequested();
             }
-            catch (TransientException) when (attempt < 2)
+            catch (TransientException ex) when (attempt < 2)
             {
+                logger.LogWarning("Memgraph transient failure on attempt {Attempt}\n{StackTrace}", attempt + 1, ErrorLog.Stack(ex));
                 await tx.RollbackAsync();
                 await Task.Delay(TimeSpan.FromMilliseconds(50 * (attempt + 1)), ct);
                 continue;
             }
-            catch { await tx.RollbackAsync(); throw; }
+            catch (Exception original)
+            {
+                try { await tx.RollbackAsync(); }
+                catch (Exception rollback) { throw new AggregateException(original, rollback); }
+                throw;
+            }
             // Never retry an ambiguous commit.
             await tx.CommitAsync();
             return rows;

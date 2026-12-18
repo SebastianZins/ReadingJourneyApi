@@ -1,5 +1,5 @@
 using Neo4j.Driver;
-public interface IGraphInitializer { Task Initialize(CancellationToken ct); }
+
 public sealed class MemgraphInitializer(IDriver driver) : IGraphInitializer
 {
     public async Task Initialize(CancellationToken ct)

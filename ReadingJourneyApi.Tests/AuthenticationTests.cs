@@ -43,6 +43,30 @@ public class AuthenticationTests : IDisposable
     Task<HttpResponseMessage> Post(string path, object? body = null) => client.PostAsJsonAsync(Root + path, body ?? new { });
     Task<HttpResponseMessage> Login(bool remember = false) => Post("login", new { mail = "A@example.org", password = Password, rememberMe = remember });
     [Fact]
+    public async Task RegistrationRequiresXsrfValidatesInputAndKeepsExistingAccounts()
+    {
+        var data = new { name = " Alex ", mail = "A@example.org", password = Password };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("register", data)).StatusCode);
+        await Seed();
+        Assert.Equal(HttpStatusCode.NotFound, (await Post("unknown")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/users/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("register", data with { password = "short" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("register", data with { name = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("register", data with { mail = "invalid" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Post("register", data)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Post("check")).StatusCode);
+        var duplicate = data with { name = "Other", mail = "a@example.org", password = Secrets.Token() };
+        Assert.Equal(HttpStatusCode.NoContent, (await Post("register", duplicate)).StatusCode);
+        Assert.Equal(1, await database.GetCollection<Credential>("credentials").CountDocumentsAsync(_ => true));
+        var login = await Login();
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var profile = (await login.Content.ReadFromJsonAsync<AuthResponseDto>())!.User!;
+        Assert.Equal("Alex", profile.Name);
+        Assert.Equal("a@example.org", profile.Mail);
+        Assert.False(profile.MfaActive);
+    }
+
+    [Fact]
     public async Task SessionLifecycle()
     {
         Assert.Equal(HttpStatusCode.BadRequest, (await Post("check")).StatusCode);
@@ -63,6 +87,10 @@ public class AuthenticationTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         Assert.Contains("authenticated", await r.Content.ReadAsStringAsync());
         var original = Cookie(r, AuthCookies.Refresh);
+        var raw = await database.GetCollection<MongoDB.Bson.BsonDocument>("sessions").Find(_ => true).SingleAsync();
+        Assert.Equal(raw["expiresAt"].AsInt64, raw["purgeAt"].AsBsonDateTime.MillisecondsSinceEpoch);
+        Assert.NotEqual(original, raw["refreshHash"].AsString);
+        Assert.DoesNotContain("passwordHash", await r.Content.ReadAsStringAsync());
         Assert.Contains(r.Headers.GetValues("Set-Cookie"), h => h.StartsWith(AuthCookies.Access + "=") && h.Contains("httponly") && h.Contains("secure") && h.Contains("expires="));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/users/me")).StatusCode);
         var check = await Post("check");
@@ -111,6 +139,14 @@ public class AuthenticationTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, (await Post("password", new { currentPassword = next, newPassword = Password })).StatusCode);
     }
     [Fact]
+    public async Task LegacyIdsStopStartup()
+    {
+        var data = database.GetCollection<MongoDB.Bson.BsonDocument>("credentials");
+        await data.InsertOneAsync(new MongoDB.Bson.BsonDocument("_id", "legacy"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<MongoInitializer>().Initialize(default));
+        Assert.Equal(1, await data.CountDocumentsAsync(_ => true));
+    }
+    [Fact]
     public void AbsoluteLimit()
     {
         var now = Timestamp.Now; var settings = new SessionOptions();
@@ -119,6 +155,3 @@ public class AuthenticationTests : IDisposable
         Assert.Equal(now + 5000L, settings.Deadline(now, true, now + 5000L));
     }
 }
-
-
-

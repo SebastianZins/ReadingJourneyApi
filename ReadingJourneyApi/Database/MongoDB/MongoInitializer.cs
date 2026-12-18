@@ -1,8 +1,15 @@
 using System.Linq.Expressions;
-public sealed class MongoInitializer(MongoContext db)
+public sealed class MongoInitializer(MongoContext db, IMongoDatabase database)
 {
     public async Task Initialize(CancellationToken ct)
     {
+        // Earlier prototypes used string keys and stored TOTP inside credentials.
+        foreach (var name in new[] { "credentials", "sessions", "mfaChallenges", "mfaConfigs" })
+        {
+            var raw = database.GetCollection<MongoDB.Bson.BsonDocument>(name);
+            if (await raw.Find(Builders<MongoDB.Bson.BsonDocument>.Filter.Type("_id", MongoDB.Bson.BsonType.String)).AnyAsync(ct))
+                throw new InvalidOperationException($"Legacy {name} found. Back up and migrate string IDs before starting v1.");
+        }
         await Unique<Credential>("credentials", x => x.UserId, ct);
         await Unique<MfaConfig>("mfaConfigs", x => x.UserId, ct);
         await Unique<Session>("sessions", x => x.RefreshHash, ct);

@@ -19,9 +19,13 @@ dotnet run --project ReadingJourneyApi
 
 Der lokale Start verwendet http://localhost:5000. Angular auf http://localhost:4200 spricht über den vorhandenen /api-Proxy mit der API. Daher gibt es keine allgemeine CORS-Freigabe. Lokal localhost verwenden, damit Browser Secure-Cookies über die Loopback-Ausnahme akzeptieren. Falls ein Browser sie verwirft, Angular lokal per HTTPS starten.
 
-MongoDB unter 192.168.178.125:27017 enthält credentials (Passwort-Hash, geschütztes TOTP-Geheimnis und zuletzt genutzter Zeitschritt), sessions und challenges. Die API erstellt eindeutige Indizes und TTL-Indizes beim Start. Memgraph nutzt bolt://192.168.178.143:7687. Die HTTP-Adresse http://192.168.178.143:7474/ ist als Referenz konfiguriert. GET /api/health/graph prüft nach erfolgreichem Login die Bolt-Verbindung. Memgraph verwaltet :User-Knoten mit id, name und normalisierter mail. Nur die id verknüpft das Profil mit MongoDB. Beim Start werden eindeutige Constraints und Indizes für id und mail angelegt. Beide Datenbanken müssen verfügbar sein. Bei einem Fehler beim Erstellen des Knotens werden die frisch angelegten Zugangsdaten wieder entfernt. Die getrennten Systeme bieten keine gemeinsame Transaktion.
+MongoDB unter 192.168.178.125:27017 enthält credentials (Passwort-Hash, Hash-Historie und Sicherheitskennung), mfaConfigs (geschütztes TOTP-Geheimnis und zuletzt genutzter Zeitschritt), sessions und mfaChallenges. Die API erstellt eindeutige Indizes und TTL-Indizes beim Start. Memgraph nutzt bolt://192.168.178.143:7687. Die HTTP-Adresse http://192.168.178.143:7474/ ist als Referenz konfiguriert. GET /api/v1/health/graph prüft nach erfolgreichem Login die Bolt-Verbindung. Memgraph verwaltet :User-Knoten mit id, name und normalisierter mail. Nur die id verknüpft das Profil mit MongoDB. Beim Start werden eindeutige Constraints und Indizes für id und mail angelegt. Beide Datenbanken müssen verfügbar sein. Bei einem Fehler beim Erstellen des Knotens werden die frisch angelegten Zugangsdaten wieder entfernt. Die getrennten Systeme bieten keine gemeinsame Transaktion.
 
 ## Erstes Konto anlegen
+
+Über `/register` kann jeder Gast ein Konto ohne konfigurierte MFA anlegen. `POST /api/v1/auth/register` erwartet name, mail und password sowie den XSRF-Header. Der Aufruf liefert sowohl bei erfolgreicher Anlage als auch bei bereits verwendeter Mailadresse 204. Bestehende Konten bleiben unverändert. Die Anmeldung erfolgt separat. Die E-Mail-Adresse wird bisher nicht verifiziert.
+
+Für die manuelle Einrichtung mit optionalem TOTP steht zusätzlich der CLI-Befehl zur Verfügung.
 
 Einmalig Account__Name, Account__Mail und Account__Password (15 bis 256 Zeichen) setzen. Optional Account__TotpSecret mit einem zufällig generierten Base32-Geheimnis aus mindestens 20 Bytes setzen und im Authenticator hinterlegen. Dann ausführen
 
@@ -33,12 +37,12 @@ Die Account-Variablen anschließend aus der Umgebung entfernen. Der Befehl erzeu
 
 ## Sitzungen
 
-1. GET /api/auth/xsrf setzt ein HttpOnly-Antiforgery-Cookie und RJ-XSRF-TOKEN. Angular sendet den lesbaren Wert im Header X-RJ-XSRF-TOKEN bei allen POSTs.
-2. POST /api/auth/check prüft die Sitzung. Ohne gültige Sitzung kommt 401. Interne Navigation löst keinen Check aus.
-3. POST /api/auth/login erhält mail, password und rememberMe. Die Antwort enthält status authenticated und user oder status mfaRequired. Die Challenge läuft fünf Minuten und erlaubt fünf Versuche.
-4. POST /api/auth/mfa/verify erhält code als sechsstelligen String. POST /api/auth/mfa/cancel verwirft nur die Challenge.
-5. POST /api/auth/refresh rotiert den zufälligen Refresh-Token atomar. MongoDB enthält nur seinen SHA-256-Hash. JWTs gelten höchstens 15 Minuten. Jeder geschützte Request prüft zusätzlich die Sitzung. GET /api/users/me liefert das Profil.
-6. POST /api/auth/logout löscht die Sitzung und Cookies. Ohne Remember Me gelten Sitzungscookies mit 30 Minuten Refresh-Inaktivität und 12 Stunden absolutem Limit. Mit Remember Me gelten 30 Tage bzw. 90 Tage. Browser können Sitzungscookies wiederherstellen.
+1. GET /api/v1/auth/xsrf setzt ein HttpOnly-Antiforgery-Cookie und RJ-XSRF-TOKEN. Angular sendet den lesbaren Wert im Header X-RJ-XSRF-TOKEN bei allen POSTs.
+2. POST /api/v1/auth/check prüft die Sitzung. Ohne gültige Sitzung kommt 401. Interne Navigation löst keinen Check aus.
+3. POST /api/v1/auth/login erhält mail, password und rememberMe. Die Antwort enthält status authenticated und user oder status mfaRequired. Die Challenge läuft fünf Minuten und erlaubt fünf Versuche.
+4. POST /api/v1/auth/mfa/verify erhält code als sechsstelligen String. POST /api/v1/auth/mfa/cancel verwirft nur die Challenge.
+5. POST /api/v1/auth/refresh rotiert den zufälligen Refresh-Token atomar. MongoDB enthält nur seinen SHA-256-Hash. JWTs gelten höchstens 15 Minuten. Jeder geschützte Request prüft zusätzlich die Sitzung. GET /api/v1/users/me liefert das Profil.
+6. POST /api/v1/auth/logout löscht die Sitzung und Cookies. Ohne Remember Me gelten Sitzungscookies mit 30 Minuten Refresh-Inaktivität und 12 Stunden absolutem Limit. Mit Remember Me gelten 30 Tage bzw. 90 Tage. Browser können Sitzungscookies wiederherstellen.
 
 ## Betrieb und Tests
 
@@ -48,3 +52,18 @@ Die Account-Variablen anschließend aus der Umgebung entfernen. Der Befehl erzeu
 - Für die Datenbankverbindungen sind die LAN-Vorgaben ohne TLS hinterlegt. In ungeschützten Netzen TLS mit Zertifikatsprüfung konfigurieren (Mongo__Tls und Memgraph__BoltUri).
 - Die API-CSP gilt für API-Antworten. Die HTML-Seite benötigt weiterhin die Angular-CSP und beim Deployment einen eigenen frame-ancestors-Header. Android benötigt eine separate HTTPS-Origin-Konfiguration.
 
+## Architektur und Umstieg auf v1
+
+Program.cs lädt Startup.cs. Extensions konfigurieren Dienste und Sicherheitsregeln. Die Controller unter Controllers/V1 übersetzen HTTP in Service-Aufrufe und geben DTOs aus. Repositories kapseln die Persistenz. Database enthält Verbindungen, Schema-Initialisierung, Cypher-Builder und Sperren.
+
+Alle fachlichen Zeitwerte sind UTC-Unix-Millisekunden. MongoDB verwendet zusätzlich purgeAt als BSON Date für TTL. Neue IDs sind UUIDv7, in MongoDB als _id vom Subtyp 4 und in Memgraph als id im D-Format. Nur Hard Delete. Bestehende Prototypdaten müssen getrennt migriert werden. Bei erkannten String-IDs in den vier aktuellen Mongo-Collections stoppt der Start. Keine automatische Konvertierung. Vor dem Umstieg beide Systeme sichern, alte Anmeldungen widerrufen, alte Cookies löschen und das Mapping von User-IDs und MFA-Daten prüfen.
+
+POST /api/v1/auth/password erwartet currentPassword und newPassword sowie eine gültige Sitzung und XSRF. Bei Erfolg liefert die API 204 und widerruft die bisherigen Sitzungen. Password__HistoryCount legt die Zahl früherer Hashes fest (Standard 5). Die App bietet dafür noch kein Formular.
+
+Der Memgraph-Executor reserviert betroffene IDs innerhalb eines Prozesses bis zum Abschluss der Transaktion. Ohne eindeutige ID gilt die Reservierung für das Label. Mehrere Instanzen und direkte Datenbankzugriffe benötigen eine eigene Koordinationsstrategie. Tests prüfen das generierte Cypher und die Sperren lokal. Ein echter Memgraph-Test bleibt erforderlich.
+
+## Fehlerdiagnose
+
+Die API schreibt über ILogger auf die Konsole und bei angehängtem Debugger in die Debug-Ausgabe. Bei HTTP-Fehlern den Antwortheader X-Trace-Id im Netzwerk-Tab mit der Trace-ID im Log abgleichen. Ausnahmen enthalten Typ und Stacktrace einschließlich innerer Ausnahmen. Die eigene Protokollierung lässt rohe Exception-Texte, Request-Inhalte, Querystrings und Cookie-Werte aus. Normale 4xx- und 5xx-Antworten ohne Ausnahme erhalten Status, Methode, Routenvorlage und Dauer.
+
+POST /api/v1/auth/register ist anonym und benötigt XSRF. Bei unerwartetem 401 den laufenden API-Build prüfen. Ein älterer Stand hat unbekannte Routen über die Fallback-Policy mit 401 beantwortet. Mit gültigem XSRF liefert ein unbekannter Pfad jetzt 404. Ein 401 auf /api/v1/auth/check ohne aktive Sitzung ist erwartbar.

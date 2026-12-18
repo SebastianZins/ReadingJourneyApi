@@ -1,5 +1,5 @@
 [ApiController, ApiVersion("1.0"), Route("api/v{version:apiVersion}/auth")]
-public sealed class AuthController(IAuthService auth, SessionService sessions, MfaService mfa) : ControllerBase
+public sealed class AuthController(IAuthService auth, SessionService sessions, MfaService mfa, UserService users) : ControllerBase
 {
     SessionInput Input => AuthCookies.Read(HttpContext);
     IActionResult Respond(Grant? grant, bool empty = false)
@@ -8,6 +8,14 @@ public sealed class AuthController(IAuthService auth, SessionService sessions, M
         AuthCookies.Write(Response, grant);
         return empty ? NoContent() : Ok(grant.Response);
     }
+    [AllowAnonymous, HttpPost("register")]
+    public async Task<IActionResult> Register(RegisterRequestDto data, CancellationToken ct)
+    {
+        if (!await users.Register(data, ct))
+            return Problem(statusCode: 400, title: "Registration data rejected");
+        return NoContent();
+    }
+
     [AllowAnonymous, HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequestDto data, CancellationToken ct) => Respond(await auth.Login(data, Input, ct));
     [AllowAnonymous, HttpPost("mfa/verify")]

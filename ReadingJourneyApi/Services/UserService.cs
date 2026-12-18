@@ -1,5 +1,31 @@
-public sealed class UserService(IUserRepository users, ICredentialRepository credentials, IMfaConfigRepository configs, CredentialService passwords, MfaService mfa)
+public sealed class UserService(IUserRepository users, ICredentialRepository credentials, IMfaConfigRepository configs, CredentialService passwords, MfaService mfa, PasswordValidator validator, ILogger<UserService> logger)
 {
+    public async Task<bool> Register(RegisterRequestDto data, CancellationToken ct)
+    {
+        if (!validator.Valid(data.Password) || data.Name.Any(char.IsControl) || data.Mail.Any(char.IsWhiteSpace))
+            return false;
+
+        var mail = data.Mail.ToLowerInvariant();
+        if (await users.ByMail(mail, ct) != null)
+        {
+            // Do the password work without modifying the existing account.
+            await passwords.Verify(null, data.Password, ct);
+            return true;
+        }
+
+        try
+        {
+            await Create(data.Name, mail, data.Password, null, ct);
+        }
+        catch (Neo4j.Driver.ClientException ex)
+        {
+            // A concurrent registration can win the unique mail constraint.
+            if (await users.ByMail(mail, ct) == null) throw;
+            logger.LogWarning("Concurrent registration conflict\n{StackTrace}", ErrorLog.Stack(ex));
+        }
+        return true;
+    }
+
     public Task CheckGraph(CancellationToken ct) => users.Check(ct);
     public async Task<UserDto?> Profile(Guid id, CancellationToken ct)
     {
