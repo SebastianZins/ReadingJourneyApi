@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using System.Threading.RateLimiting;
@@ -75,6 +77,18 @@ public static class SecurityExtensions
     }
     public static void UseSecurity(this WebApplication app, bool local)
     {
+        if (app.Configuration["ReverseProxy:KnownProxy"] is { Length: > 0 } proxy)
+        {
+            var options = new ForwardedHeadersOptions
+            {
+                ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+                ForwardLimit = 1
+            };
+            options.KnownIPNetworks.Clear();
+            options.KnownProxies.Clear();
+            options.KnownProxies.Add(IPAddress.Parse(proxy));
+            app.UseForwardedHeaders(options);
+        }
         app.UseMiddleware<ExceptionMiddleware>();
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseStatusCodePages();

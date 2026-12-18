@@ -1,0 +1,52 @@
+name: ReadingJourneyApi
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    # Run Mongo2Go's bundled Windows binary for integration tests.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore ReadingJourney.slnx
+      - run: dotnet test ReadingJourney.slnx --configuration Release --no-restore
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build --tag ghcr.io/sebastianzins/readingjourneyapi:${{ github.sha }} .
+      - name: Publish image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/sebastianzins/readingjourneyapi
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+          docker push "$image:${{ github.sha }}"
+          # Superseded runs must not move the deployment tag.
+          current=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$current" = "${{ github.sha }}" ]; then
+            docker tag "$image:${{ github.sha }}" "$image:main"
+            docker push "$image:main"
+          fi
+    concurrency:
+      group: publish-main
+      cancel-in-progress: false
