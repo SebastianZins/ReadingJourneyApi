@@ -1,0 +1,31 @@
+public sealed class SessionService(ISessionRepository sessions, ICredentialRepository credentials, UserService users, TokenService tokens, IOptions<SessionOptions> options, TimeProvider clock)
+{
+    public async Task<bool> Active(Guid sid, Guid uid, CancellationToken ct)
+    {
+        var s = await sessions.GetByIdAsync(sid, ct);
+        return s != null && s.UserId == uid && s.ExpiresAt > clock.At() && s.Limit > clock.At() && (await credentials.ByUser(uid, ct))?.SecurityStamp == s.SecurityStamp;
+    }
+    public async Task<Grant> Begin(UserDto user, Guid stamp, bool remember, CancellationToken ct)
+    {
+        var now = clock.At();
+        var limit = options.Value.Limit(now, remember);
+        var raw = Secrets.Token();
+        var s = new Session { UserId = user.Id, SecurityStamp = stamp, RefreshHash = Secrets.Hash(raw), Remember = remember, Limit = limit, ExpiresAt = options.Value.Deadline(now, remember, limit) };
+        await sessions.CreateAsync(s, ct);
+        return tokens.Issue(user, s, raw);
+    }
+    public async Task<Grant?> Renew(string? raw, Guid? sid, bool check, CancellationToken ct)
+    {
+        if (raw == null) return null;
+        var hash = Secrets.Hash(raw);
+        var s = await sessions.ForRefresh(hash, ct);
+        if (s == null || (await credentials.ByUser(s.UserId, ct))?.SecurityStamp != s.SecurityStamp) return null;
+        var user = await users.Profile(s.UserId, ct);
+        if (user == null) return null;
+        if (check && !s.Remember && sid == s.Id) return new(new("authenticated", user));
+        var replacement = Secrets.Token();
+        var updated = await sessions.Rotate(hash, Secrets.Hash(replacement), options.Value.Deadline(clock.At(), s.Remember, s.Limit), ct);
+        return updated == null ? null : tokens.Issue(user, updated, replacement);
+    }
+    public Task Logout(string? raw, Guid? sid, CancellationToken ct) => sessions.Logout(raw == null ? null : Secrets.Hash(raw), sid, ct);
+}

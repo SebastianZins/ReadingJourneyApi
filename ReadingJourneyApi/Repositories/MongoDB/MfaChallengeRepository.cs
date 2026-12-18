@@ -1,0 +1,6 @@
+public sealed class MfaChallengeRepository(MongoContext db, TimeProvider clock) : MongoRepository<MfaChallenge>(db, "mfaChallenges", clock), IMfaChallengeRepository
+{
+    public Task<MfaChallenge?> Attempt(string hash, int max, CancellationToken ct) => Change(x => x.TokenHash == hash && x.ExpiresAt > Now && x.Attempts < max, Builders<MfaChallenge>.Update.Inc(x => x.Attempts, 1), ct);
+    public Task<MfaChallenge?> Consume(string hash, CancellationToken ct) => Take(x => x.TokenHash == hash && x.ExpiresAt > Now, ct);
+    public Task<long> Revoke(Guid userId, Guid stamp, CancellationToken ct) => DeleteMany(x => x.UserId == userId && x.SecurityStamp == stamp, ct);
+}

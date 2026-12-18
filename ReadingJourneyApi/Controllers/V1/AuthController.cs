@@ -1,0 +1,35 @@
+[ApiController, ApiVersion("1.0"), Route("api/v{version:apiVersion}/auth")]
+public sealed class AuthController(IAuthService auth, SessionService sessions, MfaService mfa) : ControllerBase
+{
+    SessionInput Input => AuthCookies.Read(HttpContext);
+    IActionResult Respond(Grant? grant, bool empty = false)
+    {
+        if (grant == null) return Unauthorized();
+        AuthCookies.Write(Response, grant);
+        return empty ? NoContent() : Ok(grant.Response);
+    }
+    [AllowAnonymous, HttpPost("login")]
+    public async Task<IActionResult> Login(LoginRequestDto data, CancellationToken ct) => Respond(await auth.Login(data, Input, ct));
+    [AllowAnonymous, HttpPost("mfa/verify")]
+    public async Task<IActionResult> Verify(VerifyMfaRequestDto data, CancellationToken ct) => Respond(await auth.Verify(data.Code, Input.Challenge, ct));
+    [AllowAnonymous, HttpPost("mfa/cancel")]
+    public async Task<IActionResult> Cancel(CancellationToken ct)
+    {
+        await mfa.Cancel(Input.Challenge, ct); AuthCookies.Cancel(Response); return NoContent();
+    }
+    [AllowAnonymous, HttpPost("check")]
+    public async Task<IActionResult> Check(CancellationToken ct) => Respond(await sessions.Renew(Input.Refresh, Input.Sid, true, ct));
+    [AllowAnonymous, HttpPost("refresh")]
+    public async Task<IActionResult> Refresh(CancellationToken ct) => Respond(await sessions.Renew(Input.Refresh, Input.Sid, false, ct), true);
+    [AllowAnonymous, HttpPost("logout")]
+    public async Task<IActionResult> Logout(CancellationToken ct)
+    {
+        await auth.Logout(Input, ct); AuthCookies.Clear(Response); return NoContent();
+    }
+    [Authorize, HttpPost("password")]
+    public async Task<IActionResult> Password(PasswordChangeDto input, CancellationToken ct)
+    {
+        if (!await auth.ChangePassword(Guid.Parse(User.FindFirst("sub")!.Value), input, ct)) return BadRequest(new ProblemDetails { Status = 400, Title = "Password change rejected", Extensions = { { "errorCode", "PASSWORD_REJECTED" }, { "traceId", HttpContext.TraceIdentifier } } });
+        AuthCookies.Clear(Response); return NoContent();
+    }
+}

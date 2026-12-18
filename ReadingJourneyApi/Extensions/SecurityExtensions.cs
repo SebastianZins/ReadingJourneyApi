@@ -1,0 +1,86 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
+using System.Threading.RateLimiting;
+public static class SecurityExtensions
+{
+    public static void AddSecurity(this IServiceCollection services, IConfiguration cfg, bool local)
+    {
+        services.AddProblemDetails(o => o.CustomizeProblemDetails = c =>
+        {
+            c.ProblemDetails.Extensions.TryAdd("traceId", c.HttpContext.TraceIdentifier);
+            c.ProblemDetails.Extensions.TryAdd("errorCode", c.ProblemDetails.Status switch { 401 => "UNAUTHORIZED", 403 => "FORBIDDEN", 429 => "RATE_LIMITED", _ => "HTTP_" + c.ProblemDetails.Status });
+        });
+        services.AddDataProtection().SetApplicationName("ReadingJourneyApi");
+        services.AddSingleton(_ =>
+       {
+           var bytes = Convert.FromBase64String(cfg.Need("Auth:SigningKey"));
+           if (bytes.Length < 32) throw new InvalidOperationException("Auth__SigningKey needs 32 random bytes or more");
+           return new SymmetricSecurityKey(bytes);
+       });
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme).Configure<SymmetricSecurityKey>((o, key) =>
+        {
+            o.MapInboundClaims = false; o.IncludeErrorDetails = false; o.SaveToken = false;
+            o.TokenValidationParameters = new()
+            {
+                ValidIssuer = TokenService.Issuer,
+                ValidAudience = TokenService.Audience,
+                IssuerSigningKey = key,
+                ValidateIssuerSigningKey = true,
+                ValidateLifetime = true,
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ClockSkew = TimeSpan.Zero,
+                ValidAlgorithms = [SecurityAlgorithms.HmacSha256]
+            };
+            o.Events = new()
+            {
+                OnMessageReceived = context =>
+                {
+                    context.Token = context.Request.Cookies[AuthCookies.Access];
+                    if (string.IsNullOrEmpty(context.Token)) context.NoResult();
+                    return Task.CompletedTask;
+                },
+                OnTokenValidated = Validate
+            };
+        });
+        services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        services.AddAntiforgery(o =>
+        {
+            o.Cookie.Name = "RJ-CSRF"; o.Cookie.HttpOnly = true; o.Cookie.SameSite = SameSiteMode.Strict; o.Cookie.Path = "/";
+            o.Cookie.SecurePolicy = local ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+            o.HeaderName = "X-RJ-XSRF-TOKEN"; o.SuppressReadingTokenFromFormBody = true;
+        });
+        services.AddRateLimiter(o =>
+        {
+            o.RejectionStatusCode = 429;
+            o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+            {
+                var strict = ctx.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?.ActionName is "Login" or "Verify" or "Password";
+                return RateLimitPartition.GetFixedWindowLimiter($"{ctx.Connection.RemoteIpAddress}:{strict}", _ => new() { Window = TimeSpan.FromMinutes(1), PermitLimit = strict ? 12 : 180, QueueLimit = 0 });
+            });
+        });
+
+    }
+    static async Task Validate(TokenValidatedContext context)
+    {
+        if (!Guid.TryParse(context.Principal?.FindFirst("sid")?.Value, out var sid) || !Guid.TryParse(context.Principal?.FindFirst("sub")?.Value, out var uid) || !await context.HttpContext.RequestServices.GetRequiredService<SessionService>().Active(sid, uid, context.HttpContext.RequestAborted)) context.Fail("Session expired");
+    }
+    public static void UseSecurity(this WebApplication app, bool local)
+    {
+        app.UseMiddleware<SecurityHeadersMiddleware>();
+        app.UseMiddleware<ExceptionMiddleware>();
+        app.UseStatusCodePages();
+        if (!local)
+        {
+            app.UseHsts();
+            app.Use(async (ctx, next) => { if (!ctx.Request.IsHttps) { ctx.Response.StatusCode = 400; return; } await next(); });
+        }
+        app.UseRouting();
+        app.UseRateLimiter();
+
+        app.UseMiddleware<XsrfMiddleware>();
+        app.UseAuthentication();
+        app.UseAuthorization();
+    }
+}

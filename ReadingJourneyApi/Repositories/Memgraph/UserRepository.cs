@@ -1,0 +1,5 @@
+public sealed class UserRepository(IGraphExecutor db, TimeProvider clock) : MemgraphRepository<User>(db, clock), IUserRepository
+{
+    public Task<User?> ByMail(string mail, CancellationToken ct) => Client.Match<User>("u").Where(u => u.Mail == mail).Return().SingleOrDefaultAsync(ct);
+    public async Task Check(CancellationToken ct) => await Executor.Run(new("RETURN 1", new(), [new("Health")]), _ => true, ct);
+}
