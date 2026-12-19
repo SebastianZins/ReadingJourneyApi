@@ -1,12 +1,15 @@
-using var startupLogs = LoggerFactory.Create(logging => logging.AddConsole().AddDebug());
+using ILoggerFactory startupLogs = LoggerFactory.Create(logging => logging.AddConsole().AddDebug());
 try
 {
-    var builder = WebApplication.CreateBuilder(args);
-    var startup = new Startup(builder.Configuration, builder.Environment);
+    WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+    Startup startup = new(builder.Configuration, builder.Environment);
     builder.WebHost.ConfigureKestrel(o => { o.AddServerHeader = false; o.Limits.MaxRequestBodySize = 65536; });
     startup.ConfigureServices(builder.Services);
-    var app = builder.Build();
-    if (await startup.ConfigureAsync(app, args)) await app.RunAsync();
+    WebApplication app = builder.Build();
+    if (await startup.ConfigureAsync(app, args))
+    {
+        await app.RunAsync();
+    }
 }
 catch (Exception ex) when (ex is not HostAbortedException)
 {

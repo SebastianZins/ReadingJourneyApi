@@ -4,7 +4,7 @@ public sealed class UserController(UserService users) : ControllerBase
     [HttpGet("me")]
     public async Task<ActionResult<UserDto>> Me(CancellationToken ct)
     {
-        var profile = await users.Profile(Guid.Parse(User.FindFirst("sub")!.Value), ct);
+        UserDto? profile = await users.Profile(Guid.Parse(User.FindFirst("sub")!.Value), ct);
         return profile == null ? Unauthorized() : Ok(profile);
     }
 }

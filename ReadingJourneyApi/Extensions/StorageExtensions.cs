@@ -1,7 +1,11 @@
 using Neo4j.Driver;
 public static class StorageExtensions
 {
-    public static string Need(this IConfiguration cfg, string key) => !string.IsNullOrWhiteSpace(cfg[key]) ? cfg[key]! : throw new InvalidOperationException($"Missing {key.Replace(":", "__")}");
+    public static string Need(this IConfiguration cfg, string key)
+    {
+        return !string.IsNullOrWhiteSpace(cfg[key]) ? cfg[key]! : throw new InvalidOperationException($"Missing {key.Replace(":", "__")}");
+    }
+
     public static void AddStorage(this IServiceCollection services, IConfiguration cfg)
     {
         services.AddOptions<MongoOptions>().Bind(cfg.GetSection("Mongo")).Validate(o =>
@@ -10,7 +14,7 @@ public static class StorageExtensions
         Uri.TryCreate(o.BoltUri, UriKind.Absolute, out _) && !string.IsNullOrWhiteSpace(o.Username) && !string.IsNullOrWhiteSpace(o.Password), "Check Memgraph__Username, Memgraph__Password and BoltUri.");
         services.AddSingleton<IMongoClient>(sp =>
         {
-            var o = sp.GetRequiredService<IOptions<MongoOptions>>().Value;
+            MongoOptions o = sp.GetRequiredService<IOptions<MongoOptions>>().Value;
             return new MongoClient(new MongoClientSettings
             {
                 Server = new(o.Host, o.Port),
@@ -22,7 +26,7 @@ public static class StorageExtensions
         services.AddSingleton<IMongoDatabase>(sp => sp.GetRequiredService<IMongoClient>().GetDatabase(sp.GetRequiredService<IOptions<MongoOptions>>().Value.Database));
         services.AddSingleton<IDriver>(sp =>
         {
-            var o = sp.GetRequiredService<IOptions<MemgraphOptions>>().Value;
+            MemgraphOptions o = sp.GetRequiredService<IOptions<MemgraphOptions>>().Value;
             return GraphDatabase.Driver(o.BoltUri, AuthTokens.Basic(o.Username, o.Password));
         });
         services.AddSingleton<MongoContext>();

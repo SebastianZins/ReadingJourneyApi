@@ -5,9 +5,9 @@ public sealed class TokenService(SymmetricSecurityKey key, TimeProvider clock, I
     public const string Issuer = "ReadingJourneyApi", Audience = "ReadingJourneyApp";
     public Grant Issue(UserDto user, Session session, string refresh)
     {
-        var now = clock.At();
-        var end = Math.Min(now + settings.Value.AccessMinutes * 60000L, session.ExpiresAt);
-        var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        long now = clock.At();
+        long end = Math.Min(now + (settings.Value.AccessMinutes * 60000L), session.ExpiresAt);
+        string token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = Issuer,
             Audience = Audience,

@@ -1,14 +1,17 @@
+using MongoDB.Bson;
 using System.Linq.Expressions;
 public sealed class MongoInitializer(MongoContext db, IMongoDatabase database)
 {
     public async Task Initialize(CancellationToken ct)
     {
         // Earlier prototypes used string keys and stored TOTP inside credentials.
-        foreach (var name in new[] { "credentials", "sessions", "mfaChallenges", "mfaConfigs" })
+        foreach (string? name in new[] { "credentials", "sessions", "mfaChallenges", "mfaConfigs" })
         {
-            var raw = database.GetCollection<MongoDB.Bson.BsonDocument>(name);
+            IMongoCollection<BsonDocument> raw = database.GetCollection<MongoDB.Bson.BsonDocument>(name);
             if (await raw.Find(Builders<MongoDB.Bson.BsonDocument>.Filter.Type("_id", MongoDB.Bson.BsonType.String)).AnyAsync(ct))
+            {
                 throw new InvalidOperationException($"Legacy {name} found. Back up and migrate string IDs before starting v1.");
+            }
         }
         await Unique<Credential>("credentials", x => x.UserId, ct);
         await Unique<MfaConfig>("mfaConfigs", x => x.UserId, ct);
@@ -17,11 +20,14 @@ public sealed class MongoInitializer(MongoContext db, IMongoDatabase database)
         await Expiry<Session>("sessions", ct);
         await Expiry<MfaChallenge>("mfaChallenges", ct);
     }
-    Task Unique<T>(string name, Expression<Func<T, object>> key, CancellationToken ct) where T : MongoEntity =>
-    db.Collection<T>(name).Indexes.CreateOneAsync(new CreateIndexModel<T>(Builders<T>.IndexKeys.Ascending(key), new() { Unique = true }), cancellationToken: ct);
-    async Task Expiry<T>(string name, CancellationToken ct) where T : ExpiringEntity
+    private Task Unique<T>(string name, Expression<Func<T, object>> key, CancellationToken ct) where T : MongoEntity
     {
-        var indexes = db.Collection<T>(name).Indexes;
+        return db.Collection<T>(name).Indexes.CreateOneAsync(new CreateIndexModel<T>(Builders<T>.IndexKeys.Ascending(key), new() { Unique = true }), cancellationToken: ct);
+    }
+
+    private async Task Expiry<T>(string name, CancellationToken ct) where T : ExpiringEntity
+    {
+        IMongoIndexManager<T> indexes = db.Collection<T>(name).Indexes;
         await indexes.CreateOneAsync(new CreateIndexModel<T>(Builders<T>.IndexKeys.Ascending(x => x.PurgeAt), new() { ExpireAfter = TimeSpan.Zero }), cancellationToken: ct);
         await indexes.CreateOneAsync(new CreateIndexModel<T>(Builders<T>.IndexKeys.Ascending(x => x.UserId)), cancellationToken: ct);
     }

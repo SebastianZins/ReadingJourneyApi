@@ -3,16 +3,16 @@ public sealed class MemgraphContext(IDriver driver, IObjectLockManager locks, IL
 {
     public async Task<List<T>> Run<T>(GraphCommand command, Func<IRecord, T> map, CancellationToken ct)
     {
-        using var lease = await locks.AcquireAsync(command.Keys, command.Write, ct);
-        await using var session = driver.AsyncSession();
+        using IDisposable lease = await locks.AcquireAsync(command.Keys, command.Write, ct);
+        await using IAsyncSession session = driver.AsyncSession();
         for (int attempt = 0; ; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            await using var tx = await session.BeginTransactionAsync();
+            await using IAsyncTransaction tx = await session.BeginTransactionAsync();
             List<T> rows;
             try
             {
-                var cursor = await tx.RunAsync(command.Text, command.Parameters);
+                IResultCursor cursor = await tx.RunAsync(command.Text, command.Parameters);
                 rows = await cursor.ToListAsync(map);
                 ct.ThrowIfCancellationRequested();
             }

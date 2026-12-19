@@ -7,7 +7,7 @@ public static class ErrorLog
     // Preserve the actual throw sites, including nested failures, without dumping values.
     public static string Stack(Exception exception)
     {
-        var result = new StringBuilder();
+        StringBuilder result = new();
         Append(exception, result);
         return result.ToString();
     }
@@ -18,8 +18,14 @@ public static class ErrorLog
         result.AppendLine(new StackTrace(error, true).ToString());
         if (error is AggregateException aggregate)
         {
-            foreach (var child in aggregate.InnerExceptions) Append(child, result);
+            foreach (Exception child in aggregate.InnerExceptions)
+            {
+                Append(child, result);
+            }
         }
-        else if (error.InnerException is { } inner) Append(inner, result);
+        else if (error.InnerException is { } inner)
+        {
+            Append(inner, result);
+        }
     }
 }

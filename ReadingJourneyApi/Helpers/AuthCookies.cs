@@ -1,10 +1,22 @@
 public static class AuthCookies
 {
     public const string Access = "RJ-ACCESS", Refresh = "RJ-REFRESH", Mfa = "RJ-MFA";
-    const string Path = "/api/v1/auth";
-    static CookieOptions Options(string path, long? expires = null) => new() { Path = path, HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Expires = expires.HasValue ? DateTimeOffset.FromUnixTimeMilliseconds(expires.Value) : null, IsEssential = true };
-    public static SessionInput Read(HttpContext ctx) => new(ctx.Request.Cookies[Refresh], Guid.TryParse(ctx.User.FindFirst("sid")?.Value, out var id) ? id : null, ctx.Request.Cookies[Mfa]);
-    public static void Cancel(HttpResponse r) => r.Cookies.Delete(Mfa, Options(Path));
+    private const string Path = "/api/v1/auth";
+    private static CookieOptions Options(string path, long? expires = null)
+    {
+        return new() { Path = path, HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Expires = expires.HasValue ? DateTimeOffset.FromUnixTimeMilliseconds(expires.Value) : null, IsEssential = true };
+    }
+
+    public static SessionInput Read(HttpContext ctx)
+    {
+        return new(ctx.Request.Cookies[Refresh], Guid.TryParse(ctx.User.FindFirst("sid")?.Value, out Guid id) ? id : null, ctx.Request.Cookies[Mfa]);
+    }
+
+    public static void Cancel(HttpResponse r)
+    {
+        r.Cookies.Delete(Mfa, Options(Path));
+    }
+
     public static void Clear(HttpResponse r)
     {
         r.Cookies.Delete(Access, Options("/api/v1"));

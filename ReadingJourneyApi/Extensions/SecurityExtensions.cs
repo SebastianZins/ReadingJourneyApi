@@ -1,7 +1,7 @@
-using Microsoft.AspNetCore.HttpOverrides;
-using System.Net;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 using System.Threading.RateLimiting;
 public static class SecurityExtensions
 {
@@ -15,9 +15,10 @@ public static class SecurityExtensions
         services.AddDataProtection().SetApplicationName("ReadingJourneyApi");
         services.AddSingleton(_ =>
        {
-           var bytes = Convert.FromBase64String(cfg.Need("Auth:SigningKey"));
-           if (bytes.Length < 32) throw new InvalidOperationException("Auth__SigningKey needs 32 random bytes or more");
-           return new SymmetricSecurityKey(bytes);
+           byte[] bytes = Convert.FromBase64String(cfg.Need("Auth:SigningKey"));
+           return bytes.Length < 32
+               ? throw new InvalidOperationException("Auth__SigningKey needs 32 random bytes or more")
+               : new SymmetricSecurityKey(bytes);
        });
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme).Configure<SymmetricSecurityKey>((o, key) =>
@@ -40,7 +41,11 @@ public static class SecurityExtensions
                 OnMessageReceived = context =>
                 {
                     context.Token = context.Request.Cookies[AuthCookies.Access];
-                    if (string.IsNullOrEmpty(context.Token)) context.NoResult();
+                    if (string.IsNullOrEmpty(context.Token))
+                    {
+                        context.NoResult();
+                    }
+
                     return Task.CompletedTask;
                 },
                 OnTokenValidated = Validate,
@@ -65,15 +70,18 @@ public static class SecurityExtensions
             o.RejectionStatusCode = 429;
             o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
             {
-                var strict = ctx.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?.ActionName is "Login" or "Register" or "Verify" or "Password";
+                bool strict = ctx.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?.ActionName is "Login" or "Register" or "Verify" or "Password";
                 return RateLimitPartition.GetFixedWindowLimiter($"{ctx.Connection.RemoteIpAddress}:{strict}", _ => new() { Window = TimeSpan.FromMinutes(1), PermitLimit = strict ? 12 : 180, QueueLimit = 0 });
             });
         });
 
     }
-    static async Task Validate(TokenValidatedContext context)
+    private static async Task Validate(TokenValidatedContext context)
     {
-        if (!Guid.TryParse(context.Principal?.FindFirst("sid")?.Value, out var sid) || !Guid.TryParse(context.Principal?.FindFirst("sub")?.Value, out var uid) || !await context.HttpContext.RequestServices.GetRequiredService<SessionService>().Active(sid, uid, context.HttpContext.RequestAborted)) context.Fail("Session expired");
+        if (!Guid.TryParse(context.Principal?.FindFirst("sid")?.Value, out Guid sid) || !Guid.TryParse(context.Principal?.FindFirst("sub")?.Value, out Guid uid) || !await context.HttpContext.RequestServices.GetRequiredService<SessionService>().Active(sid, uid, context.HttpContext.RequestAborted))
+        {
+            context.Fail("Session expired");
+        }
     }
     public static void UseSecurity(this WebApplication app, bool local)
     {

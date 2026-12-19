@@ -11,8 +11,8 @@ public sealed class Startup(IConfiguration config, IWebHostEnvironment environme
 
     public async Task<bool> ConfigureAsync(WebApplication app, string[] args)
     {
-        await using var scope = app.Services.CreateAsyncScope();
-        var services = scope.ServiceProvider;
+        await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
+        IServiceProvider services = scope.ServiceProvider;
         _ = services.GetRequiredService<SymmetricSecurityKey>();
         await services.GetRequiredService<IGraphInitializer>().Initialize(default);
         await services.GetRequiredService<MongoInitializer>().Initialize(default);

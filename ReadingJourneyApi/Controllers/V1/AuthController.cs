@@ -1,34 +1,52 @@
 [ApiController, ApiVersion("1.0"), Route("api/v{version:apiVersion}/auth")]
 public sealed class AuthController(IAuthService auth, SessionService sessions, MfaService mfa, UserService users) : ControllerBase
 {
-    SessionInput Input => AuthCookies.Read(HttpContext);
-    IActionResult Respond(Grant? grant, bool empty = false)
+    private SessionInput Input => AuthCookies.Read(HttpContext);
+    private IActionResult Respond(Grant? grant, bool empty = false)
     {
-        if (grant == null) return Unauthorized();
+        if (grant == null)
+        {
+            return Unauthorized();
+        }
+
         AuthCookies.Write(Response, grant);
         return empty ? NoContent() : Ok(grant.Response);
     }
     [AllowAnonymous, HttpPost("register")]
     public async Task<IActionResult> Register(RegisterRequestDto data, CancellationToken ct)
     {
-        if (!await users.Register(data, ct))
-            return Problem(statusCode: 400, title: "Registration data rejected");
-        return NoContent();
+        return !await users.Register(data, ct) ? Problem(statusCode: 400, title: "Registration data rejected") : NoContent();
     }
 
     [AllowAnonymous, HttpPost("login")]
-    public async Task<IActionResult> Login(LoginRequestDto data, CancellationToken ct) => Respond(await auth.Login(data, Input, ct));
+    public async Task<IActionResult> Login(LoginRequestDto data, CancellationToken ct)
+    {
+        return Respond(await auth.Login(data, Input, ct));
+    }
+
     [AllowAnonymous, HttpPost("mfa/verify")]
-    public async Task<IActionResult> Verify(VerifyMfaRequestDto data, CancellationToken ct) => Respond(await auth.Verify(data.Code, Input.Challenge, ct));
+    public async Task<IActionResult> Verify(VerifyMfaRequestDto data, CancellationToken ct)
+    {
+        return Respond(await auth.Verify(data.Code, Input.Challenge, ct));
+    }
+
     [AllowAnonymous, HttpPost("mfa/cancel")]
     public async Task<IActionResult> Cancel(CancellationToken ct)
     {
         await mfa.Cancel(Input.Challenge, ct); AuthCookies.Cancel(Response); return NoContent();
     }
     [AllowAnonymous, HttpPost("check")]
-    public async Task<IActionResult> Check(CancellationToken ct) => Respond(await sessions.Renew(Input.Refresh, Input.Sid, true, ct));
+    public async Task<IActionResult> Check(CancellationToken ct)
+    {
+        return Respond(await sessions.Renew(Input.Refresh, Input.Sid, true, ct));
+    }
+
     [AllowAnonymous, HttpPost("refresh")]
-    public async Task<IActionResult> Refresh(CancellationToken ct) => Respond(await sessions.Renew(Input.Refresh, Input.Sid, false, ct), true);
+    public async Task<IActionResult> Refresh(CancellationToken ct)
+    {
+        return Respond(await sessions.Renew(Input.Refresh, Input.Sid, false, ct), true);
+    }
+
     [AllowAnonymous, HttpPost("logout")]
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
@@ -37,7 +55,11 @@ public sealed class AuthController(IAuthService auth, SessionService sessions, M
     [Authorize, HttpPost("password")]
     public async Task<IActionResult> Password(PasswordChangeDto input, CancellationToken ct)
     {
-        if (!await auth.ChangePassword(Guid.Parse(User.FindFirst("sub")!.Value), input, ct)) return BadRequest(new ProblemDetails { Status = 400, Title = "Password change rejected", Extensions = { { "errorCode", "PASSWORD_REJECTED" }, { "traceId", HttpContext.TraceIdentifier } } });
+        if (!await auth.ChangePassword(Guid.Parse(User.FindFirst("sub")!.Value), input, ct))
+        {
+            return BadRequest(new ProblemDetails { Status = 400, Title = "Password change rejected", Extensions = { { "errorCode", "PASSWORD_REJECTED" }, { "traceId", HttpContext.TraceIdentifier } } });
+        }
+
         AuthCookies.Clear(Response); return NoContent();
     }
 }

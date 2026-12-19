@@ -3,9 +3,11 @@ public sealed class UserService(IUserRepository users, ICredentialRepository cre
     public async Task<bool> Register(RegisterRequestDto data, CancellationToken ct)
     {
         if (!validator.Valid(data.Password) || data.Name.Any(char.IsControl) || data.Mail.Any(char.IsWhiteSpace))
+        {
             return false;
+        }
 
-        var mail = data.Mail.ToLowerInvariant();
+        string mail = data.Mail.ToLowerInvariant();
         if (await users.ByMail(mail, ct) != null)
         {
             // Do the password work without modifying the existing account.
@@ -20,21 +22,33 @@ public sealed class UserService(IUserRepository users, ICredentialRepository cre
         catch (Neo4j.Driver.ClientException ex)
         {
             // A concurrent registration can win the unique mail constraint.
-            if (await users.ByMail(mail, ct) == null) throw;
+            if (await users.ByMail(mail, ct) == null)
+            {
+                throw;
+            }
+
             logger.LogWarning("Concurrent registration conflict\n{StackTrace}", ErrorLog.Stack(ex));
         }
         return true;
     }
 
-    public Task CheckGraph(CancellationToken ct) => users.Check(ct);
+    public Task CheckGraph(CancellationToken ct)
+    {
+        return users.Check(ct);
+    }
+
     public async Task<UserDto?> Profile(Guid id, CancellationToken ct)
     {
-        var node = await users.ById(id, ct);
+        User? node = await users.ById(id, ct);
         return node?.ToDto(await configs.ByUser(id, ct) != null);
     }
     public async Task Create(string name, string mail, string password, string? secret, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(name) || mail.Length > 320 || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(mail)) throw new ArgumentException("Invalid name or mail");
+        if (string.IsNullOrWhiteSpace(name) || mail.Length > 320 || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(mail))
+        {
+            throw new ArgumentException("Invalid name or mail");
+        }
+
         var node = new User { Name = name.Trim(), Mail = mail.Trim().ToLowerInvariant() };
         await passwords.Create(node.Id, password, ct);
         MfaConfig? config = null;
@@ -45,9 +59,17 @@ public sealed class UserService(IUserRepository users, ICredentialRepository cre
         }
         catch
         {
-            var credential = await credentials.ByUser(node.Id, CancellationToken.None);
-            if (credential != null) await credentials.DeleteAsync(credential.Id, CancellationToken.None);
-            if (config != null) await configs.DeleteAsync(config.Id, CancellationToken.None);
+            Credential? credential = await credentials.ByUser(node.Id, CancellationToken.None);
+            if (credential != null)
+            {
+                await credentials.DeleteAsync(credential.Id, CancellationToken.None);
+            }
+
+            if (config != null)
+            {
+                await configs.DeleteAsync(config.Id, CancellationToken.None);
+            }
+
             throw;
         }
     }

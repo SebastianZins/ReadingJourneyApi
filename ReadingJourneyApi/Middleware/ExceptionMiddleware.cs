@@ -4,10 +4,10 @@ public sealed class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionM
 {
     public async Task InvokeAsync(HttpContext ctx)
     {
-        var start = Stopwatch.GetTimestamp();
-        var trace = ctx.TraceIdentifier;
+        long start = Stopwatch.GetTimestamp();
+        string trace = ctx.TraceIdentifier;
         ctx.Response.Headers["X-Trace-Id"] = trace;
-        using var scope = logger.BeginScope("TraceId {TraceId}", trace);
+        using IDisposable? scope = logger.BeginScope("TraceId {TraceId}", trace);
         try
         {
             await next(ctx);
@@ -20,7 +20,7 @@ public sealed class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionM
         }
         catch (Exception ex)
         {
-            var status = ex switch
+            int status = ex switch
             {
                 BadHttpRequestException bad => bad.StatusCode,
                 TimeoutException => StatusCodes.Status503ServiceUnavailable,
@@ -41,13 +41,19 @@ public sealed class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionM
         }
 
         // Responses such as Unauthorized() have no exception or throw site.
-        var code = ctx.Response.StatusCode;
-        if (code < 400) return;
-        var level = code >= 500 ? LogLevel.Error : LogLevel.Warning;
+        int code = ctx.Response.StatusCode;
+        if (code < 400)
+        {
+            return;
+        }
+
+        LogLevel level = code >= 500 ? LogLevel.Error : LogLevel.Warning;
         logger.Log(level, "HTTP {Method} {Route} returned {StatusCode} in {DurationMs} ms [{TraceId}]",
             ctx.Request.Method, Route(ctx), code, Stopwatch.GetElapsedTime(start).TotalMilliseconds, trace);
     }
 
-    private static string Route(HttpContext ctx) =>
-        (ctx.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "(no matching route)";
+    private static string Route(HttpContext ctx)
+    {
+        return (ctx.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "(no matching route)";
+    }
 }
