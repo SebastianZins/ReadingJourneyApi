@@ -1,4 +1,13 @@
-public sealed class AuthService(IUserRepository users, ICredentialRepository credentials, IMfaConfigRepository configs, IMfaChallengeRepository challenges, ISessionRepository sessions, CredentialService passwords, SessionService session, MfaService mfa) : IAuthService
+public sealed class AuthService(
+        IUserRepository users,
+        ICredentialRepository credentials,
+        IMfaConfigRepository configs,
+        IMfaChallengeRepository challenges,
+        ISessionRepository sessions,
+        CredentialService passwords,
+        SessionService session,
+        MfaService mfa
+    ) : IAuthService
 {
     public async Task<Grant?> Login(LoginRequestDto input, SessionInput existing, CancellationToken ct)
     {

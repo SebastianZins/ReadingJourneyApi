@@ -1,0 +1,28 @@
+using ReadingJourneyApi.Models.Google;
+
+public static class GoogleResultItemMapping
+{
+    public static BookSearchItemDto ToDto(this GoogleResultItem item)
+    {
+        return new(
+            item.kind,
+            item.id,
+            item.etag,
+            item.volumeInfo.title,
+            item.volumeInfo.subtitle,
+            item.volumeInfo.authors,
+            item.volumeInfo.publisher,
+            item.volumeInfo.publishedDate,
+            item.volumeInfo.description,
+            item.volumeInfo.industryIdentifiers?.Find(i => i.type == "ISBN10")?.identifier,
+            item.volumeInfo.industryIdentifiers?.Find(i => i.type == "ISBN13")?.identifier,
+            item.volumeInfo.pageCount,
+            item.volumeInfo.printType,
+            item.volumeInfo.categories,
+            item.volumeInfo.maturityRating,
+            item.volumeInfo.imageLinks?.smallThumbnail,
+            item.volumeInfo.imageLinks?.thumbnail,
+            item.volumeInfo.language
+        );
+    }
+}

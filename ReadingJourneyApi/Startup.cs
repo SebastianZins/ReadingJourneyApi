@@ -13,7 +13,7 @@ public sealed class Startup(IConfiguration config, IWebHostEnvironment environme
     {
         await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        _ = services.GetRequiredService<SymmetricSecurityKey>();
+        services.GetRequiredService<SymmetricSecurityKey>();
         await services.GetRequiredService<IGraphInitializer>().Initialize(default);
         await services.GetRequiredService<MongoInitializer>().Initialize(default);
         if (args.Contains("--create-user"))

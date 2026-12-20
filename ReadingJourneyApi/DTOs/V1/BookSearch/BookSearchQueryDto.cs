@@ -1,0 +1,14 @@
+﻿public sealed record BookSearchQueryDto(
+    string? Language,
+    string? Search,
+    string? Title,
+    string? Author,
+    string? Publisher,
+    string? Subject,
+    string? Isbn,
+    string? Issn,
+    bool? NegateTitle,
+    bool? NegateAuthor,
+    bool? NegatePublisher,
+    bool? NegateSubject
+);

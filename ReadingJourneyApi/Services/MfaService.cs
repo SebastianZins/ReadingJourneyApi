@@ -1,8 +1,14 @@
 using Microsoft.AspNetCore.DataProtection;
 using OtpNet;
-public sealed class MfaService(IMfaConfigRepository configs, IMfaChallengeRepository challenges, IDataProtectionProvider provider, IOptions<MfaOptions> options, TimeProvider clock)
+public sealed class MfaService(
+    IMfaConfigRepository configs,
+    IMfaChallengeRepository challenges,
+    IDataProtectionProvider provider,
+    IOptions<MfaOptions> options,
+    TimeProvider clock)
 {
     private readonly IDataProtector protector = provider.CreateProtector("ReadingJourney.TOTP.v1");
+
     public async Task<MfaConfig?> Setup(Guid id, string? secret, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(secret))
@@ -19,13 +25,22 @@ public sealed class MfaService(IMfaConfigRepository configs, IMfaChallengeReposi
         await configs.CreateAsync(config, ct);
         return config;
     }
+
     public async Task<Grant> Start(Credential item, bool remember, CancellationToken ct)
     {
         string raw = Secrets.Token();
         long expires = clock.At() + (options.Value.ChallengeMinutes * 60000L);
-        await challenges.CreateAsync(new() { UserId = item.UserId, SecurityStamp = item.SecurityStamp, TokenHash = Secrets.Hash(raw), ExpiresAt = expires, Remember = remember }, ct);
+        await challenges.CreateAsync(new()
+        {
+            UserId = item.UserId,
+            SecurityStamp = item.SecurityStamp,
+            TokenHash = Secrets.Hash(raw),
+            ExpiresAt = expires,
+            Remember = remember
+        }, ct);
         return new(new("mfaRequired"), Challenge: raw, ChallengeExpiry: expires);
     }
+
     public async Task<MfaChallenge?> Verify(string? raw, string code, CancellationToken ct)
     {
         if (raw == null || code.Length != 6 || !code.All(char.IsAsciiDigit))
@@ -34,13 +49,13 @@ public sealed class MfaService(IMfaConfigRepository configs, IMfaChallengeReposi
         }
 
         string hash = Secrets.Hash(raw);
-        var pending = await challenges.Attempt(hash, options.Value.MaxAttempts, ct);
+        MfaChallenge? pending = await challenges.Attempt(hash, options.Value.MaxAttempts, ct);
         if (pending == null)
         {
             return null;
         }
 
-        var config = await configs.ByUser(pending.UserId, ct);
+        MfaConfig? config = await configs.ByUser(pending.UserId, ct);
         if (config == null)
         {
             return null;
@@ -51,6 +66,7 @@ public sealed class MfaService(IMfaConfigRepository configs, IMfaChallengeReposi
             ? null
             : await challenges.Consume(hash, ct) == null || await configs.Claim(config.Id, step, ct) == null ? null : pending;
     }
+
     public async Task Cancel(string? raw, CancellationToken ct)
     {
         if (raw != null)

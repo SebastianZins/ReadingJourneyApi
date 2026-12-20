@@ -1,4 +1,12 @@
-public sealed class UserService(IUserRepository users, ICredentialRepository credentials, IMfaConfigRepository configs, CredentialService passwords, MfaService mfa, PasswordValidator validator, ILogger<UserService> logger)
+public sealed class UserService(
+        IUserRepository users,
+        ICredentialRepository credentials,
+        IMfaConfigRepository configs,
+        CredentialService passwords,
+        MfaService mfa,
+        PasswordValidator validator,
+        ILogger<UserService> logger
+    )
 {
     public async Task<bool> Register(RegisterRequestDto data, CancellationToken ct)
     {
@@ -42,6 +50,7 @@ public sealed class UserService(IUserRepository users, ICredentialRepository cre
         User? node = await users.ById(id, ct);
         return node?.ToDto(await configs.ByUser(id, ct) != null);
     }
+
     public async Task Create(string name, string mail, string password, string? secret, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(name) || mail.Length > 320 || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(mail))
@@ -49,7 +58,7 @@ public sealed class UserService(IUserRepository users, ICredentialRepository cre
             throw new ArgumentException("Invalid name or mail");
         }
 
-        var node = new User { Name = name.Trim(), Mail = mail.Trim().ToLowerInvariant() };
+        User node = new() { Name = name.Trim(), Mail = mail.Trim().ToLowerInvariant() };
         await passwords.Create(node.Id, password, ct);
         MfaConfig? config = null;
         try

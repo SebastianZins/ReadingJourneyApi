@@ -1,4 +1,7 @@
-[ApiController, Authorize, ApiVersion("1.0"), Route("api/v{version:apiVersion}/users")]
+[ApiVersion("1.0")]
+[Authorize]
+[ApiController]
+[Route("api/v{version:apiVersion}/users")]
 public sealed class UserController(UserService users) : ControllerBase
 {
     [HttpGet("me")]

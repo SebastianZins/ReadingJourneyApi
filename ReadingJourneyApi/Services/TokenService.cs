@@ -3,6 +3,7 @@ using System.Security.Claims;
 public sealed class TokenService(SymmetricSecurityKey key, TimeProvider clock, IOptions<SessionOptions> settings)
 {
     public const string Issuer = "ReadingJourneyApi", Audience = "ReadingJourneyApp";
+
     public Grant Issue(UserDto user, Session session, string refresh)
     {
         long now = clock.At();

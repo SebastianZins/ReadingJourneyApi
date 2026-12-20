@@ -1,17 +1,24 @@
 using Neo4j.Driver;
+using ReadingJourneyApi.Repositories.Google;
+
 public static class StorageExtensions
 {
-    public static string Need(this IConfiguration cfg, string key)
+    public static string Need(this IConfiguration config, string key)
     {
-        return !string.IsNullOrWhiteSpace(cfg[key]) ? cfg[key]! : throw new InvalidOperationException($"Missing {key.Replace(":", "__")}");
+        return !string.IsNullOrWhiteSpace(config[key])
+            ? config[key]!
+            : throw new InvalidOperationException($"Missing {key.Replace(":", "__")}");
     }
 
-    public static void AddStorage(this IServiceCollection services, IConfiguration cfg)
+    public static void AddStorage(this IServiceCollection services, IConfiguration config)
     {
-        services.AddOptions<MongoOptions>().Bind(cfg.GetSection("Mongo")).Validate(o =>
-        o.Port is > 0 and <= 65535 && !new[] { o.Host, o.Database, o.AuthSource, o.Username, o.Password }.Any(string.IsNullOrWhiteSpace), "Check Mongo__Username, Mongo__Password and Mongo settings.");
-        services.AddOptions<MemgraphOptions>().Bind(cfg.GetSection("Memgraph")).Validate(o =>
-        Uri.TryCreate(o.BoltUri, UriKind.Absolute, out _) && !string.IsNullOrWhiteSpace(o.Username) && !string.IsNullOrWhiteSpace(o.Password), "Check Memgraph__Username, Memgraph__Password and BoltUri.");
+        // mongo initializer and context
+        IConfigurationSection mongoConfigSection = config.GetSection("Mongo");
+        OptionsBuilder<MongoOptions> mongoOptions = services.AddOptions<MongoOptions>().Bind(mongoConfigSection);
+        mongoOptions.Validate(o =>
+                !new[] { o.Host, o.Database, o.AuthSource, o.Username, o.Password }.Any(string.IsNullOrWhiteSpace),
+                "Check Mongo__Username, Mongo__Password and Mongo settings.");
+
         services.AddSingleton<IMongoClient>(sp =>
         {
             MongoOptions o = sp.GetRequiredService<IOptions<MongoOptions>>().Value;
@@ -31,9 +38,31 @@ public static class StorageExtensions
         });
         services.AddSingleton<MongoContext>();
         services.AddSingleton<MongoInitializer>();
+
+        // memgpraph initializer and context
+        IConfigurationSection memgraphConfigSection = config.GetSection("Memgraph");
+        OptionsBuilder<MemgraphOptions> memgraphOptions = services.AddOptions<MemgraphOptions>().Bind(memgraphConfigSection);
+        memgraphOptions.Validate(o =>
+            Uri.TryCreate(o.BoltUri, UriKind.Absolute, out _)
+            && !string.IsNullOrWhiteSpace(o.Username)
+            && !string.IsNullOrWhiteSpace(o.Password),
+            "Check Memgraph__Username, Memgraph__Password and BoltUri.");
         services.AddSingleton<IGraphInitializer, MemgraphInitializer>();
         services.AddSingleton<IObjectLockManager, ObjectLockManager>();
         services.AddSingleton<IGraphExecutor, MemgraphContext>();
+
+        // google books service initialization
+        IConfigurationSection googleBooksConfigSection = config.GetSection("GoogleBooksApi");
+        OptionsBuilder<GoogleBooksApiOptions> googleBooksOptions = services.AddOptions<GoogleBooksApiOptions>().Bind(googleBooksConfigSection);
+        googleBooksOptions.Validate(o =>
+            Uri.TryCreate(o.Url, UriKind.Absolute, out Uri? uri)
+            && uri.Scheme == Uri.UriSchemeHttps
+            && !string.IsNullOrWhiteSpace(o.Key),
+            "Check GoogleBooksApi__Url and GoogleBooksApi__Key.");
+        services.AddHttpClient<GoogleBooksApi>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+
+        // initialize repositories
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ISessionRepository, SessionRepository>();
         services.AddScoped<IMfaChallengeRepository, MfaChallengeRepository>();
