@@ -44,10 +44,18 @@ public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi)
         // filter all results without a title
         int numResultsWithOutTitle = resultObject.items.Count(book =>
             !string.IsNullOrWhiteSpace(book.volumeInfo.title)
+            || !string.IsNullOrWhiteSpace(book.volumeInfo.description)
+            || book.volumeInfo.authors == null
+            || book.volumeInfo.authors.Count == 0
         );
         resultObject.totalItems = Math.Max(resultObject.totalItems - numResultsWithOutTitle, 0);
         resultObject.items = resultObject
-            .items.Where(book => !string.IsNullOrWhiteSpace(book.volumeInfo.title))
+            .items.Where(book =>
+                !string.IsNullOrWhiteSpace(book.volumeInfo.title)
+                || !string.IsNullOrWhiteSpace(book.volumeInfo.description)
+                || book.volumeInfo.authors == null
+                || book.volumeInfo.authors.Count == 0
+            )
             .ToList();
 
         BookSearchResultDto genericResult = resultObject.ToDto();
