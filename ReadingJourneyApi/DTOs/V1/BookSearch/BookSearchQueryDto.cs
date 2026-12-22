@@ -1,4 +1,5 @@
 ﻿public sealed record BookSearchQueryDto(
+    int Page,
     string? Language,
     string? Search,
     string? Title,

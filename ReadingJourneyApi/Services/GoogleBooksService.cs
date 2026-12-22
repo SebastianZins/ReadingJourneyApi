@@ -23,6 +23,7 @@ public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi)
         }
 
         string resultString = await googleBooksApi.SearchBooksAsync(
+            query.Page,
             query.Language,
             query.Search,
             query.Title,
@@ -42,21 +43,27 @@ public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi)
             ?? new GoogleResult(0, new List<GoogleResultItem>());
 
         // filter all results without a title
-        int numResultsWithOutTitle = resultObject.items.Count(book =>
-            !string.IsNullOrWhiteSpace(book.volumeInfo.title)
-            || !string.IsNullOrWhiteSpace(book.volumeInfo.description)
+        int numResultsWithEmpty = resultObject.items.Count(book =>
+            string.IsNullOrWhiteSpace(book.volumeInfo.title)
+            || string.IsNullOrWhiteSpace(book.volumeInfo.description)
             || book.volumeInfo.authors == null
             || book.volumeInfo.authors.Count == 0
         );
-        resultObject.totalItems = Math.Max(resultObject.totalItems - numResultsWithOutTitle, 0);
+        resultObject.totalItems = Math.Max(resultObject.totalItems - numResultsWithEmpty, 0);
         resultObject.items = resultObject
             .items.Where(book =>
                 !string.IsNullOrWhiteSpace(book.volumeInfo.title)
-                || !string.IsNullOrWhiteSpace(book.volumeInfo.description)
-                || book.volumeInfo.authors == null
-                || book.volumeInfo.authors.Count == 0
+                && !string.IsNullOrWhiteSpace(book.volumeInfo.description)
+                && book.volumeInfo.authors != null
+                && book.volumeInfo.authors.Count > 0
             )
             .ToList();
+
+        Console.WriteLine($"------------page: {query.Page}------------");
+        for (var i = 0; i < resultObject.items.Count; i++)
+        {
+            Console.WriteLine($"{i}: {resultObject.items[i].volumeInfo.title}");
+        }
 
         BookSearchResultDto genericResult = resultObject.ToDto();
         return genericResult;

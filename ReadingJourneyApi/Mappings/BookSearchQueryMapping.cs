@@ -3,6 +3,7 @@ public static class BookSearchQueryMapping
     public static BookSearchQuery FromDto(this BookSearchQueryDto query)
     {
         return new(
+            Page: query.Page,
             Language: query.Language,
             Search: query.Search,
             Title: query.Title,

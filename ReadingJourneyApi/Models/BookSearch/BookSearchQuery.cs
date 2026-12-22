@@ -2,6 +2,7 @@
 
 public sealed class BookSearchQuery
 {
+    public required int Page { get; set; }
     public required string? Language { get; set; }
     public required string? Search { get; set; }
     public required string? Title { get; set; }
@@ -17,6 +18,7 @@ public sealed class BookSearchQuery
 
     [SetsRequiredMembers]
     public BookSearchQuery(
+        int Page,
         string? Language,
         string? Search,
         string? Title,
@@ -31,6 +33,7 @@ public sealed class BookSearchQuery
         bool NegateSubject = false
     )
     {
+        this.Page = Page;
         this.Language = Language;
         this.Search = Search;
         this.Title = Title;

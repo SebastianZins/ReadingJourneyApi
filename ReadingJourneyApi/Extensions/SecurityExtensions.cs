@@ -7,6 +7,14 @@ public static class SecurityExtensions
 {
     public static void AddSecurity(this IServiceCollection services, IConfiguration cfg, bool local)
     {
+        if (local)
+        {
+            services.AddCors(o => o.AddDefaultPolicy(policy => policy
+                .WithOrigins("http://localhost:4200")
+                .WithMethods("GET", "POST")
+                .WithHeaders("Content-Type", "X-RJ-XSRF-TOKEN")
+                .AllowCredentials()));
+        }
         services.AddProblemDetails(o => o.CustomizeProblemDetails = c =>
         {
             c.ProblemDetails.Extensions.TryAdd("traceId", c.HttpContext.TraceIdentifier);
@@ -106,6 +114,7 @@ public static class SecurityExtensions
             app.Use(async (ctx, next) => { if (!ctx.Request.IsHttps) { ctx.Response.StatusCode = 400; return; } await next(); });
         }
         app.UseRouting();
+        if (local) app.UseCors();
         app.UseRateLimiter();
 
         app.UseMiddleware<XsrfMiddleware>();

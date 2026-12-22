@@ -17,7 +17,7 @@ $env:Auth__SigningKey = [Convert]::ToBase64String([Security.Cryptography.RandomN
 dotnet run --project ReadingJourneyApi
 ```
 
-Der lokale Start verwendet http://localhost:5000. Angular auf http://localhost:4200 spricht über den vorhandenen /api-Proxy mit der API. Daher gibt es keine allgemeine CORS-Freigabe. Lokal localhost verwenden, damit Browser Secure-Cookies über die Loopback-Ausnahme akzeptieren. Falls ein Browser sie verwirft, Angular lokal per HTTPS starten.
+Der lokale Start verwendet `http://localhost:5000`. In `Development` erlaubt CORS direkte Anfragen mit Cookies von der Angular-App unter `http://localhost:4200`. Beide Dienste über `localhost` öffnen, damit sie denselben Cookie-Host verwenden.
 
 MongoDB unter 192.168.178.125:27017 enthält credentials (Passwort-Hash, Hash-Historie und Sicherheitskennung), mfaConfigs (geschütztes TOTP-Geheimnis und zuletzt genutzter Zeitschritt), sessions und mfaChallenges. Die API erstellt eindeutige Indizes und TTL-Indizes beim Start. Memgraph nutzt bolt://192.168.178.143:7687. Die HTTP-Adresse http://192.168.178.143:7474/ ist als Referenz konfiguriert. GET /api/v1/health/graph prüft nach erfolgreichem Login die Bolt-Verbindung. Memgraph verwaltet :User-Knoten mit id, name und normalisierter mail. Nur die id verknüpft das Profil mit MongoDB. Beim Start werden eindeutige Constraints und Indizes für id und mail angelegt. Beide Datenbanken müssen verfügbar sein. Bei einem Fehler beim Erstellen des Knotens werden die frisch angelegten Zugangsdaten wieder entfernt. Die getrennten Systeme bieten keine gemeinsame Transaktion.
 

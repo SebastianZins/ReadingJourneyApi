@@ -5,6 +5,7 @@ namespace ReadingJourneyApi.Repositories.Google;
 public sealed class GoogleBooksApi(HttpClient httpClient, IOptions<GoogleBooksApiOptions> options)
 {
     public async Task<string> SearchBooksAsync(
+        int page,
         string? language,
         string? search,
         string? title,
@@ -42,8 +43,11 @@ public sealed class GoogleBooksApi(HttpClient httpClient, IOptions<GoogleBooksAp
         {
             url = QueryHelpers.AddQueryString(url, "langRestrict", language.Trim());
         }
+        url = QueryHelpers.AddQueryString(url, "maxResults", "40");
+        url = QueryHelpers.AddQueryString(url, "startIndex", (40 * page).ToString());
 
         using HttpRequestMessage request = new(HttpMethod.Get, url);
+        Console.WriteLine("URL: " + url);
         request.Headers.Add("x-goog-api-key", settings.Key);
 
         Console.WriteLine($"Query google books: [{url}]");
