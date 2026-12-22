@@ -6,9 +6,10 @@ using Xunit;
 public sealed class GoogleBooksApiTests
 {
     [Theory]
-    [InlineData("de")]
-    [InlineData(null)]
-    public async Task LanguageIsSentOutsideTheSearchText(string? language)
+    [InlineData(0, "de", "0")]
+    [InlineData(1, null, "40")]
+    public async Task SendsLanguageSeparatelyAndConvertsPageToOffset(
+        int page, string? language, string expectedStartIndex)
     {
         using var handler = new CaptureRequestHandler();
         using var client = new HttpClient(handler);
@@ -18,10 +19,21 @@ public sealed class GoogleBooksApiTests
             Key = "test-key"
         }));
 
-        await api.SearchBooksAsync(language, "Harry Potter", null, null, null, null, null, null);
+        await api.SearchBooksAsync(
+            page: page,
+            language: language,
+            search: "Harry Potter",
+            title: null,
+            author: null,
+            publisher: null,
+            subject: null,
+            isbn: null,
+            issn: null);
 
         var query = QueryHelpers.ParseQuery(handler.RequestUri!.Query);
-        Assert.Equal("Harry Potter", query["q"].ToString());
+        Assert.Equal("'Harry Potter'", query["q"].ToString());
+        Assert.Equal("40", query["maxResults"].ToString());
+        Assert.Equal(expectedStartIndex, query["startIndex"].ToString());
         Assert.Equal(language, query.TryGetValue("langRestrict", out var value) ? value.ToString() : null);
     }
 
