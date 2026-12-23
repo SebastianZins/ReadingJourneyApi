@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace ReadingJourneyApi.Repositories.Google;
@@ -53,6 +54,24 @@ public sealed class GoogleBooksApi(HttpClient httpClient, IOptions<GoogleBooksAp
         Console.WriteLine($"Query google books: [{url}]");
 
         using HttpResponseMessage response = await httpClient.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(ct);
+    }
+
+    public async Task<string?> GetVolumeAsync(string volumeId, CancellationToken ct)
+    {
+        GoogleBooksApiOptions settings = options.Value;
+        var uri = new UriBuilder(settings.Url);
+        uri.Path = $"{uri.Path.TrimEnd('/')}/{Uri.EscapeDataString(volumeId)}";
+
+        using HttpRequestMessage request = new(HttpMethod.Get, uri.Uri);
+        request.Headers.Add("x-goog-api-key", settings.Key);
+        using HttpResponseMessage response = await httpClient.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStringAsync(ct);
     }

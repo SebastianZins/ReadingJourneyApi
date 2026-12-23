@@ -37,7 +37,29 @@ public sealed class GoogleBooksApiTests
         Assert.Equal(language, query.TryGetValue("langRestrict", out var value) ? value.ToString() : null);
     }
 
-    private sealed class CaptureRequestHandler : HttpMessageHandler
+    [Fact]
+    public async Task GetsOneVolumeByIdAndMapsItToTheBookDto()
+    {
+        using var handler = new CaptureRequestHandler("""
+            { "kind": "books#volume", "id": "volume-id", "etag": "tag", "volumeInfo": { "title": "Dune" } }
+            """);
+        using var client = new HttpClient(handler);
+        var api = new GoogleBooksApi(client, Options.Create(new GoogleBooksApiOptions
+        {
+            Url = "https://books.example/volumes",
+            Key = "test-key"
+        }));
+        var service = new GoogleBooksService(api);
+
+        var book = await service.GetBookDetailsByIdAsync("volume-id", CancellationToken.None);
+
+        Assert.Equal("https://books.example/volumes/volume-id", handler.RequestUri?.AbsoluteUri);
+        Assert.NotNull(book);
+        Assert.Equal("G::volume-id", book.Id);
+        Assert.Equal("Dune", book.Title);
+    }
+
+    private sealed class CaptureRequestHandler(string responseBody = "{}") : HttpMessageHandler
     {
         public Uri? RequestUri { get; private set; }
 
@@ -47,7 +69,7 @@ public sealed class GoogleBooksApiTests
             RequestUri = request.RequestUri;
             return Task.FromResult(new HttpResponseMessage
             {
-                Content = new StringContent("{}")
+                Content = new StringContent(responseBody)
             });
         }
     }

@@ -4,7 +4,7 @@
 [Route("api/v{version:apiVersion}/search")]
 public sealed class BookSearchController(GoogleBooksService googleBooksService) : ControllerBase
 {
-    [HttpPost]
+    [HttpPost("search")]
     public async Task<ActionResult<BookSearchResultDto>> SearchBooksAsync(
         CancellationToken ct,
         [FromBody] BookSearchQueryDto request
@@ -13,5 +13,26 @@ public sealed class BookSearchController(GoogleBooksService googleBooksService) 
         BookSearchQuery query = request.FromDto();
         BookSearchResultDto results = await googleBooksService.SearchBooksAsync(query, ct);
         return Ok(results);
+    }
+
+    [HttpGet("details")]
+    public async Task<ActionResult<BookSearchItemDto>> GetBookDetailsByIdAsync(
+        CancellationToken ct,
+        [FromQuery] string id
+    )
+    {
+        if (!id.StartsWith("G::", StringComparison.Ordinal))
+        {
+            return Ok(null);
+        }
+
+        string volumeId = id[3..];
+        if (string.IsNullOrWhiteSpace(volumeId) || volumeId is "." or "..")
+        {
+            return Ok(null);
+        }
+
+        BookSearchItemDto? result = await googleBooksService.GetBookDetailsByIdAsync(volumeId, ct);
+        return Ok(result);
     }
 }

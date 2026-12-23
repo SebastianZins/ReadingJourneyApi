@@ -1,4 +1,5 @@
 ﻿public sealed record BookSearchItemDto(
+    string Id,
     string? Kind,
     string? GoogleId,
     string? GoogleEtag,

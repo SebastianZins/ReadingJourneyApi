@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using Neo4j.Driver;
 using ReadingJourneyApi.Models.Google;
 using ReadingJourneyApi.Repositories.Google;
 
@@ -59,13 +60,13 @@ public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi)
             )
             .ToList();
 
-        Console.WriteLine($"------------page: {query.Page}------------");
-        for (var i = 0; i < resultObject.items.Count; i++)
-        {
-            Console.WriteLine($"{i}: {resultObject.items[i].volumeInfo.title}");
-        }
-
         BookSearchResultDto genericResult = resultObject.ToDto();
         return genericResult;
+    }
+
+    public async Task<BookSearchItemDto?> GetBookDetailsByIdAsync(string id, CancellationToken ct)
+    {
+        string? result = await googleBooksApi.GetVolumeAsync(id, ct);
+        return result is null ? null : JsonSerializer.Deserialize<GoogleResultItem>(result)?.ToDto();
     }
 }

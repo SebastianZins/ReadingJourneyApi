@@ -5,6 +5,7 @@ public static class GoogleResultItemMapping
     public static BookSearchItemDto ToDto(this GoogleResultItem item)
     {
         return new(
+            "G::" + item.id,
             item.kind,
             item.id,
             item.etag,
