@@ -1,4 +1,4 @@
-using ReadingJourneyApi.Models.Memgraph;
+using ReadingJourneyApi.Models.Memgraph.Nodes;
 
 namespace ReadingJourneyApi.Interfaces.Repositories;
 

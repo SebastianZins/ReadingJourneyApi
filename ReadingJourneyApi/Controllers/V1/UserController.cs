@@ -1,5 +1,6 @@
 using ReadingJourneyApi.DTOs.V1.User;
 using ReadingJourneyApi.Services;
+using ReadingJourneyApi.Utils;
 
 namespace ReadingJourneyApi.Controllers.V1;
 
@@ -12,7 +13,12 @@ public sealed class UserController(UserService users) : ControllerBase
     [HttpGet("me")]
     public async Task<ActionResult<UserDto>> Me(CancellationToken ct)
     {
-        UserDto? profile = await users.Profile(Guid.Parse(User.FindFirst("sub")!.Value), ct);
+        if (!UserHelper.TryGetUserId(User, out Guid userId))
+        {
+            return Unauthorized();
+        }
+
+        UserDto? profile = await users.Profile(userId, ct);
         return profile == null ? Unauthorized() : Ok(profile);
     }
 }

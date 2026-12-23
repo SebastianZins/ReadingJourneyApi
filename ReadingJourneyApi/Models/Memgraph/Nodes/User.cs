@@ -1,6 +1,6 @@
 using ReadingJourneyApi.Models.Base;
 
-namespace ReadingJourneyApi.Models.Memgraph;
+namespace ReadingJourneyApi.Models.Memgraph.Nodes;
 
 public sealed class User : GraphNode
 {

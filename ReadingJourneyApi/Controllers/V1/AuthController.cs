@@ -3,6 +3,7 @@ using ReadingJourneyApi.Helpers;
 using ReadingJourneyApi.Interfaces.Services;
 using ReadingJourneyApi.Models.Internal;
 using ReadingJourneyApi.Services;
+using ReadingJourneyApi.Utils;
 
 namespace ReadingJourneyApi.Controllers.V1;
 
@@ -80,7 +81,12 @@ public sealed class AuthController(
     [Authorize, HttpPost("password")]
     public async Task<IActionResult> Password(PasswordChangeDto input, CancellationToken ct)
     {
-        if (!await auth.ChangePassword(Guid.Parse(User.FindFirst("sub")!.Value), input, ct))
+        if (!UserHelper.TryGetUserId(User, out Guid userId))
+        {
+            return Unauthorized();
+        }
+
+        if (!await auth.ChangePassword(userId, input, ct))
         {
             return BadRequest(
                 new ProblemDetails

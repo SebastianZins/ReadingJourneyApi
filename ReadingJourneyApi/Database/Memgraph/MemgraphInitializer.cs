@@ -5,6 +5,7 @@ namespace ReadingJourneyApi.Database.Memgraph;
 
 public sealed class MemgraphInitializer(IDriver driver) : IGraphInitializer
 {
+    /// <summary>Creates the constraints and lookup indexes for user and library nodes.</summary>
     public async Task Initialize(CancellationToken ct)
     {
         await using IAsyncSession session = driver.AsyncSession();
@@ -12,7 +13,9 @@ public sealed class MemgraphInitializer(IDriver driver) : IGraphInitializer
  "CREATE CONSTRAINT ON (u:User) ASSERT u.id IS UNIQUE",
  "CREATE CONSTRAINT ON (u:User) ASSERT u.mail IS UNIQUE",
  "CREATE INDEX ON :User(id)",
- "CREATE INDEX ON :User(mail)"})
+ "CREATE INDEX ON :User(mail)",
+ "CREATE CONSTRAINT ON (item:LibraryItem) ASSERT item.id IS UNIQUE",
+ "CREATE INDEX ON :LibraryItem(id)"})
         {
             ct.ThrowIfCancellationRequested();
             await (await session.RunAsync(statement)).ConsumeAsync();

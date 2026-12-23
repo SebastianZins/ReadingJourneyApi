@@ -91,30 +91,37 @@ public sealed class NodeQuery<T>(IGraphExecutor executor, string alias) where T 
         return name == alias ? this : throw new ArgumentException("Unknown node alias");
     }
 
-    public RelatedQuery<TTarget> Outgoing<TEdge, TTarget>(string target) where TTarget : GraphNode
+    /// <summary>Traverses one outgoing relationship to a typed target node.</summary>
+    public RelatedQuery<TTarget> Outgoing<TEdge, TTarget>(string target)
+        where TEdge : GraphRelationship, new()
+        where TTarget : GraphNode
     {
         return Related<TEdge, TTarget>(target, false);
     }
 
-    public RelatedQuery<TTarget> Incoming<TEdge, TTarget>(string target) where TTarget : GraphNode
+    /// <summary>Traverses one incoming relationship to a typed target node.</summary>
+    public RelatedQuery<TTarget> Incoming<TEdge, TTarget>(string target)
+        where TEdge : GraphRelationship, new()
+        where TTarget : GraphNode
     {
         return Related<TEdge, TTarget>(target, true);
     }
 
-    private RelatedQuery<TTarget> Related<TEdge, TTarget>(string target, bool incoming) where TTarget : GraphNode
+    /// <summary>Builds a traversal from the current source filter without applying paging to the source.</summary>
+    private RelatedQuery<TTarget> Related<TEdge, TTarget>(string target, bool incoming)
+        where TEdge : GraphRelationship, new()
+        where TTarget : GraphNode
     {
         if (order != "" || skip != null || limit != null || target == alias)
         {
             throw new InvalidOperationException("Use distinct aliases and traverse before paging");
         }
 
-        GraphCommand command = Build();
-        string pattern = "MATCH (" + alias + ":" + label + ")";
-        string edge = Identifier(System.Text.Json.JsonNamingPolicy.SnakeCaseUpper.ConvertName(typeof(TEdge).Name));
+        string edge = Edge<TEdge>();
         string targetLabel = Identifier(typeof(TTarget).Name);
         string link = incoming ? "<-[:" + edge + "]-" : "-[:" + edge + "]->";
-        string text = pattern + link + "(" + Identifier(target) + ":" + targetLabel + ")" + command.Text[pattern.Length..command.Text.LastIndexOf(" RETURN ", StringComparison.Ordinal)] + " RETURN " + target;
-        return new(executor, new(text, command.Parameters, [.. command.Keys, new(targetLabel)]), target);
+        string match = $"MATCH ({Identifier(alias)}:{label}){link}({Identifier(target)}:{targetLabel})";
+        return new(executor, match, string.Join(" ", predicates), new(args), new(label, broad ? null : id), target, targetLabel);
     }
     public GraphCommand Build()
     {
@@ -132,11 +139,13 @@ public sealed class NodeQuery<T>(IGraphExecutor executor, string alias) where T 
 
         return new(text, new(args), [new(label, broad ? null : id)]);
     }
-    public Task<List<T>> ToListAsync(CancellationToken ct = default)
+    /// <summary>Executes the node query and maps the returned records.</summary>
+    public async Task<List<T>> ToListAsync(CancellationToken ct = default)
     {
-        return executor.Run(Build(), row => Read<T>(row, alias), ct);
+        return await executor.Run(Build(), row => Read<T>(row, alias), ct);
     }
 
+    /// <summary>Returns at most one node and checks for duplicate matches.</summary>
     public async Task<T?> SingleOrDefaultAsync(CancellationToken ct = default)
     {
         return (await Limit(Math.Min(limit ?? 2, 2)).ToListAsync(ct)).SingleOrDefault();

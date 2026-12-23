@@ -3,25 +3,29 @@ using ReadingJourneyApi.DTOs.V1.User;
 using ReadingJourneyApi.Helpers;
 using ReadingJourneyApi.Interfaces.Repositories;
 using ReadingJourneyApi.Mappings;
-using ReadingJourneyApi.Models.Memgraph;
+using ReadingJourneyApi.Models.Memgraph.Nodes;
 using ReadingJourneyApi.Models.MongoDB;
 using ReadingJourneyApi.Validators;
 
 namespace ReadingJourneyApi.Services;
 
 public sealed class UserService(
-        IUserRepository users,
-        ICredentialRepository credentials,
-        IMfaConfigRepository configs,
-        CredentialService passwords,
-        MfaService mfa,
-        PasswordValidator validator,
-        ILogger<UserService> logger
-    )
+    IUserRepository users,
+    ICredentialRepository credentials,
+    IMfaConfigRepository configs,
+    CredentialService passwords,
+    MfaService mfa,
+    PasswordValidator validator,
+    ILogger<UserService> logger
+)
 {
     public async Task<bool> Register(RegisterRequestDto data, CancellationToken ct)
     {
-        if (!validator.Valid(data.Password) || data.Name.Any(char.IsControl) || data.Mail.Any(char.IsWhiteSpace))
+        if (
+            !validator.Valid(data.Password)
+            || data.Name.Any(char.IsControl)
+            || data.Mail.Any(char.IsWhiteSpace)
+        )
         {
             return false;
         }
@@ -62,9 +66,19 @@ public sealed class UserService(
         return node?.ToDto(await configs.ByUser(id, ct) != null);
     }
 
-    public async Task Create(string name, string mail, string password, string? secret, CancellationToken ct = default)
+    public async Task Create(
+        string name,
+        string mail,
+        string password,
+        string? secret,
+        CancellationToken ct = default
+    )
     {
-        if (string.IsNullOrWhiteSpace(name) || mail.Length > 320 || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(mail))
+        if (
+            string.IsNullOrWhiteSpace(name)
+            || mail.Length > 320
+            || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(mail)
+        )
         {
             throw new ArgumentException("Invalid name or mail");
         }

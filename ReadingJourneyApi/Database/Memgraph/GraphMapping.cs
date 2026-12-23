@@ -18,6 +18,12 @@ public static class GraphMapping
         return Identifier(JsonNamingPolicy.CamelCase.ConvertName(property));
     }
 
+    /// <summary>Validates the relationship name supplied by the graph model.</summary>
+    public static string Edge<TRelation>() where TRelation : GraphRelationship, new()
+    {
+        return Identifier(new TRelation().Name);
+    }
+
     public static object Value(object value)
     {
         return value switch { Guid id => id.ToString("D"), Enum e => e.ToString(), _ => value };

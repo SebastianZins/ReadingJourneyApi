@@ -7,18 +7,21 @@ namespace ReadingJourneyApi.Repositories.MongoDB;
 
 public sealed class MfaChallengeRepository(MongoContext db, TimeProvider clock) : MongoRepository<MfaChallenge>(db, "mfaChallenges", clock), IMfaChallengeRepository
 {
-    public Task<MfaChallenge?> Attempt(string hash, int max, CancellationToken ct)
+    /// <summary>Increments the attempt count for an eligible MFA challenge.</summary>
+    public async Task<MfaChallenge?> Attempt(string hash, int max, CancellationToken ct)
     {
-        return Change(x => x.TokenHash == hash && x.ExpiresAt > Now && x.Attempts < max, Builders<MfaChallenge>.Update.Inc(x => x.Attempts, 1), ct);
+        return await Change(x => x.TokenHash == hash && x.ExpiresAt > Now && x.Attempts < max, Builders<MfaChallenge>.Update.Inc(x => x.Attempts, 1), ct);
     }
 
-    public Task<MfaChallenge?> Consume(string hash, CancellationToken ct)
+    /// <summary>Removes and returns the matching unexpired challenge.</summary>
+    public async Task<MfaChallenge?> Consume(string hash, CancellationToken ct)
     {
-        return Take(x => x.TokenHash == hash && x.ExpiresAt > Now, ct);
+        return await Take(x => x.TokenHash == hash && x.ExpiresAt > Now, ct);
     }
 
-    public Task<long> Revoke(Guid userId, Guid stamp, CancellationToken ct)
+    /// <summary>Deletes challenges issued for the given user and security stamp.</summary>
+    public async Task<long> Revoke(Guid userId, Guid stamp, CancellationToken ct)
     {
-        return DeleteMany(x => x.UserId == userId && x.SecurityStamp == stamp, ct);
+        return await DeleteMany(x => x.UserId == userId && x.SecurityStamp == stamp, ct);
     }
 }

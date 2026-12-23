@@ -1,5 +1,5 @@
 using ReadingJourneyApi.DTOs.V1.User;
-using ReadingJourneyApi.Models.Memgraph;
+using ReadingJourneyApi.Models.Memgraph.Nodes;
 
 namespace ReadingJourneyApi.Mappings;
 
