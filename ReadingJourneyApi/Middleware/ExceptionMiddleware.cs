@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using ReadingJourneyApi.Helpers;
+
+namespace ReadingJourneyApi.Middleware;
 
 public sealed class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddleware> logger)
 {

@@ -1,3 +1,7 @@
+using ReadingJourneyApi.Models.MongoDB;
+
+namespace ReadingJourneyApi.Interfaces.Repositories;
+
 public interface IMfaChallengeRepository : IMongoRepository<MfaChallenge>
 {
     Task<MfaChallenge?> Attempt(string hash, int max, CancellationToken ct);

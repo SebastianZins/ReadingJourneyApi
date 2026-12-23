@@ -1,3 +1,13 @@
+using ReadingJourneyApi.DTOs.V1.Auth;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Interfaces.Services;
+using ReadingJourneyApi.Mappings;
+using ReadingJourneyApi.Models.Internal;
+using ReadingJourneyApi.Models.Memgraph;
+using ReadingJourneyApi.Models.MongoDB;
+
+namespace ReadingJourneyApi.Services;
+
 public sealed class AuthService(
         IUserRepository users,
         ICredentialRepository credentials,

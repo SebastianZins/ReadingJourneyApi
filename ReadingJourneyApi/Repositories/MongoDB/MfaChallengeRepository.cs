@@ -1,3 +1,10 @@
+using ReadingJourneyApi.Database.MongoDB;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.MongoDB;
+using ReadingJourneyApi.Repositories.Base;
+
+namespace ReadingJourneyApi.Repositories.MongoDB;
+
 public sealed class MfaChallengeRepository(MongoContext db, TimeProvider clock) : MongoRepository<MfaChallenge>(db, "mfaChallenges", clock), IMfaChallengeRepository
 {
     public Task<MfaChallenge?> Attempt(string hash, int max, CancellationToken ct)

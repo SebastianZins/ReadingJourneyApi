@@ -1,3 +1,8 @@
+using ReadingJourneyApi.DTOs.V1.User;
+using ReadingJourneyApi.Services;
+
+namespace ReadingJourneyApi.Controllers.V1;
+
 [ApiVersion("1.0")]
 [Authorize]
 [ApiController]

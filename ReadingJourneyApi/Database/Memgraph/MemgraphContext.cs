@@ -1,4 +1,9 @@
 using Neo4j.Driver;
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Interfaces.Database;
+
+namespace ReadingJourneyApi.Database.Memgraph;
+
 public sealed class MemgraphContext(IDriver driver, IObjectLockManager locks, ILogger<MemgraphContext> logger) : IGraphExecutor
 {
     public async Task<List<T>> Run<T>(GraphCommand command, Func<IRecord, T> map, CancellationToken ct)

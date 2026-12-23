@@ -1,3 +1,7 @@
+using ReadingJourneyApi.Models.Base;
+
+namespace ReadingJourneyApi.Models.MongoDB;
+
 public sealed class Session : ExpiringEntity
 {
     public required Guid SecurityStamp { get; init; }

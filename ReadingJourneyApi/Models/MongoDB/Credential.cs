@@ -1,3 +1,8 @@
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Models.Base;
+
+namespace ReadingJourneyApi.Models.MongoDB;
+
 public sealed class Credential : MongoEntity
 {
     public required Guid UserId { get; init; }

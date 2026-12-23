@@ -1,5 +1,13 @@
 using Microsoft.AspNetCore.DataProtection;
 using OtpNet;
+using ReadingJourneyApi.Configuration;
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.Internal;
+using ReadingJourneyApi.Models.MongoDB;
+
+namespace ReadingJourneyApi.Services;
+
 public sealed class MfaService(
     IMfaConfigRepository configs,
     IMfaChallengeRepository challenges,

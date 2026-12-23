@@ -2,6 +2,10 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using ReadingJourneyApi.Repositories.Google;
 using Xunit;
+using ReadingJourneyApi.Configuration;
+using ReadingJourneyApi.Services;
+
+namespace ReadingJourneyApi.Tests;
 
 public sealed class GoogleBooksApiTests
 {

@@ -1,3 +1,7 @@
+using ReadingJourneyApi.Models.MongoDB;
+
+namespace ReadingJourneyApi.Interfaces.Repositories;
+
 public interface ISessionRepository : IMongoRepository<Session>
 {
     Task<Session?> ForRefresh(string hash, CancellationToken ct);

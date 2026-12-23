@@ -1,4 +1,7 @@
 using Neo4j.Driver;
+using ReadingJourneyApi.Interfaces.Database;
+
+namespace ReadingJourneyApi.Database.Memgraph;
 
 public sealed class MemgraphInitializer(IDriver driver) : IGraphInitializer
 {

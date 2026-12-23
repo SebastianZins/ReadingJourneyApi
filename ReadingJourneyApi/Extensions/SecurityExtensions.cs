@@ -3,6 +3,12 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using System.Threading.RateLimiting;
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Middleware;
+using ReadingJourneyApi.Services;
+
+namespace ReadingJourneyApi.Extensions;
+
 public static class SecurityExtensions
 {
     public static void AddSecurity(this IServiceCollection services, IConfiguration cfg, bool local)

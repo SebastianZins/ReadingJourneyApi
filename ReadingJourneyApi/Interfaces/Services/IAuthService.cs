@@ -1,3 +1,8 @@
+using ReadingJourneyApi.DTOs.V1.Auth;
+using ReadingJourneyApi.Models.Internal;
+
+namespace ReadingJourneyApi.Interfaces.Services;
+
 public interface IAuthService
 {
     Task<Grant?> Login(LoginRequestDto input, SessionInput existing, CancellationToken ct);

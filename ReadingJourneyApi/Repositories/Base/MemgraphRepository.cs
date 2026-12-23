@@ -1,4 +1,12 @@
-using static GraphMapping;
+using ReadingJourneyApi.Database.Memgraph;
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Interfaces.Database;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.Base;
+using static ReadingJourneyApi.Database.Memgraph.GraphMapping;
+
+namespace ReadingJourneyApi.Repositories.Base;
+
 public abstract class MemgraphRepository<T>(IGraphExecutor db, TimeProvider clock) : IGraphRepository<T> where T : GraphNode
 {
     protected IGraphExecutor Executor => db;

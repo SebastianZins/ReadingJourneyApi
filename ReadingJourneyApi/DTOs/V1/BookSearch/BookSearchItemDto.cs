@@ -1,4 +1,6 @@
-﻿public sealed record BookSearchItemDto(
+﻿namespace ReadingJourneyApi.DTOs.V1.BookSearch;
+
+public sealed record BookSearchItemDto(
     string Id,
     string? Kind,
     string? GoogleId,

@@ -1,3 +1,11 @@
+using ReadingJourneyApi.Database.MongoDB;
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.MongoDB;
+using ReadingJourneyApi.Repositories.Base;
+
+namespace ReadingJourneyApi.Repositories.MongoDB;
+
 public sealed class SessionRepository(MongoContext db, TimeProvider clock) : MongoRepository<Session>(db, "sessions", clock), ISessionRepository
 {
     public Task<Session?> ForRefresh(string hash, CancellationToken ct)

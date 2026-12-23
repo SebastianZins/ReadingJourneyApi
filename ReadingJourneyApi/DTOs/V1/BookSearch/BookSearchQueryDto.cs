@@ -1,4 +1,6 @@
-﻿public sealed record BookSearchQueryDto(
+﻿namespace ReadingJourneyApi.DTOs.V1.BookSearch;
+
+public sealed record BookSearchQueryDto(
     int Page,
     string? Language,
     string? Search,

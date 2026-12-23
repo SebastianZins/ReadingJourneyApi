@@ -1,3 +1,12 @@
+using ReadingJourneyApi.Configuration;
+using ReadingJourneyApi.Interfaces.Services;
+using ReadingJourneyApi.Models.MongoDB;
+using ReadingJourneyApi.Services;
+using ReadingJourneyApi.Validators;
+using SessionOptions = ReadingJourneyApi.Configuration.SessionOptions;
+
+namespace ReadingJourneyApi.Extensions;
+
 public static class ApplicationExtensions
 {
     public static void AddApplication(this IServiceCollection services, IConfiguration config)

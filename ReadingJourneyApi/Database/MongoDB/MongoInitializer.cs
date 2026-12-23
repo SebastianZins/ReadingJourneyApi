@@ -1,5 +1,10 @@
 using MongoDB.Bson;
 using System.Linq.Expressions;
+using ReadingJourneyApi.Models.Base;
+using ReadingJourneyApi.Models.MongoDB;
+
+namespace ReadingJourneyApi.Database.MongoDB;
+
 public sealed class MongoInitializer(MongoContext db, IMongoDatabase database)
 {
     public async Task Initialize(CancellationToken ct)
@@ -7,8 +12,8 @@ public sealed class MongoInitializer(MongoContext db, IMongoDatabase database)
         // Earlier prototypes used string keys and stored TOTP inside credentials.
         foreach (string? name in new[] { "credentials", "sessions", "mfaChallenges", "mfaConfigs" })
         {
-            IMongoCollection<BsonDocument> raw = database.GetCollection<MongoDB.Bson.BsonDocument>(name);
-            if (await raw.Find(Builders<MongoDB.Bson.BsonDocument>.Filter.Type("_id", MongoDB.Bson.BsonType.String)).AnyAsync(ct))
+            IMongoCollection<BsonDocument> raw = database.GetCollection<BsonDocument>(name);
+            if (await raw.Find(Builders<BsonDocument>.Filter.Type("_id", BsonType.String)).AnyAsync(ct))
             {
                 throw new InvalidOperationException($"Legacy {name} found. Back up and migrate string IDs before starting v1.");
             }

@@ -1,3 +1,5 @@
+namespace ReadingJourneyApi.Helpers;
+
 public static class Timestamp
 {
     public static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

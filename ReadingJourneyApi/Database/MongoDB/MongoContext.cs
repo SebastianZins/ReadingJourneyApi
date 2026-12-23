@@ -2,6 +2,9 @@ using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Conventions;
 using MongoDB.Bson.Serialization.Serializers;
+using ReadingJourneyApi.Models.Base;
+
+namespace ReadingJourneyApi.Database.MongoDB;
 
 public sealed class MongoContext(IMongoDatabase database)
 {

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text;
 
+namespace ReadingJourneyApi.Helpers;
+
 public static class ErrorLog
 {
     // Driver exceptions may embed query arguments, user data or connection strings.

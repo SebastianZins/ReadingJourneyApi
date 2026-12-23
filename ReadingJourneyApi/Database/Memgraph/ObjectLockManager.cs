@@ -1,3 +1,7 @@
+using ReadingJourneyApi.Interfaces.Database;
+
+namespace ReadingJourneyApi.Database.Memgraph;
+
 // Atomic reservations across all keys. A null ID covers every node of its label.
 public sealed class ObjectLockManager : IObjectLockManager
 {

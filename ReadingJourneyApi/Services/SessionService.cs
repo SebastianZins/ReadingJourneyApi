@@ -1,3 +1,12 @@
+using ReadingJourneyApi.DTOs.V1.User;
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.Internal;
+using ReadingJourneyApi.Models.MongoDB;
+using SessionOptions = ReadingJourneyApi.Configuration.SessionOptions;
+
+namespace ReadingJourneyApi.Services;
+
 public sealed class SessionService(
         ISessionRepository sessions,
         ICredentialRepository credentials,

@@ -1,3 +1,5 @@
+namespace ReadingJourneyApi.Middleware;
+
 public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext ctx)

@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.AspNetCore.WebUtilities;
+using ReadingJourneyApi.Configuration;
 
 namespace ReadingJourneyApi.Repositories.Google;
 

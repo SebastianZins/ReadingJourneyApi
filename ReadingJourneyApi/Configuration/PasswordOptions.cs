@@ -1,3 +1,5 @@
+namespace ReadingJourneyApi.Configuration;
+
 public sealed class PasswordPolicy
 {
     public int HistoryCount { get; init; } = 5;

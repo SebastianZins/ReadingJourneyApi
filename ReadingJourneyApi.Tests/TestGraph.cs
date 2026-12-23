@@ -1,3 +1,9 @@
+using ReadingJourneyApi.Interfaces.Database;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.Memgraph;
+
+namespace ReadingJourneyApi.Tests;
+
 sealed class TestGraph : IUserRepository, IGraphInitializer
 {
     readonly Dictionary<Guid, User> nodes = [];

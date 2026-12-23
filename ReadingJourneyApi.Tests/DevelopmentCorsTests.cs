@@ -3,6 +3,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Xunit;
+using ReadingJourneyApi.Extensions;
+
+namespace ReadingJourneyApi.Tests;
 
 public class DevelopmentCorsTests
 {

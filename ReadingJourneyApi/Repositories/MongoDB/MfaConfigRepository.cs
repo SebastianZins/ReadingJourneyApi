@@ -1,3 +1,10 @@
+using ReadingJourneyApi.Database.MongoDB;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.MongoDB;
+using ReadingJourneyApi.Repositories.Base;
+
+namespace ReadingJourneyApi.Repositories.MongoDB;
+
 public sealed class MfaConfigRepository(MongoContext db, TimeProvider clock) : MongoRepository<MfaConfig>(db, "mfaConfigs", clock), IMfaConfigRepository
 {
     public Task<MfaConfig?> ByUser(Guid userId, CancellationToken ct)

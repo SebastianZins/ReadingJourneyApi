@@ -9,6 +9,16 @@ using Xunit;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using ReadingJourneyApi.Configuration;
+using ReadingJourneyApi.DTOs.V1.Auth;
+using ReadingJourneyApi.Database.MongoDB;
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Interfaces.Database;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.MongoDB;
+using ReadingJourneyApi.Services;
+
+namespace ReadingJourneyApi.Tests;
 
 public class AuthenticationTests : IDisposable
 {

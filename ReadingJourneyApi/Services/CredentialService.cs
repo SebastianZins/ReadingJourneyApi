@@ -1,3 +1,10 @@
+using ReadingJourneyApi.Configuration;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.MongoDB;
+using ReadingJourneyApi.Validators;
+
+namespace ReadingJourneyApi.Services;
+
 public sealed class CredentialService(
         ICredentialRepository credentials,
         IPasswordHasher<Credential> hasher,

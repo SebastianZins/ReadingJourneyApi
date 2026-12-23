@@ -1,5 +1,13 @@
 using Microsoft.IdentityModel.JsonWebTokens;
 using System.Security.Claims;
+using ReadingJourneyApi.DTOs.V1.User;
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Models.Internal;
+using ReadingJourneyApi.Models.MongoDB;
+using SessionOptions = ReadingJourneyApi.Configuration.SessionOptions;
+
+namespace ReadingJourneyApi.Services;
+
 public sealed class TokenService(SymmetricSecurityKey key, TimeProvider clock, IOptions<SessionOptions> settings)
 {
     public const string Issuer = "ReadingJourneyApi", Audience = "ReadingJourneyApp";

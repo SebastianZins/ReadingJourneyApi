@@ -1,3 +1,5 @@
+namespace ReadingJourneyApi.Configuration;
+
 public sealed class SessionOptions
 {
     public int AccessMinutes { get; init; } = 15;

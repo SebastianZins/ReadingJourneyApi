@@ -1,5 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 
+namespace ReadingJourneyApi.Models.BookSearch;
+
 public sealed class BookSearchQuery
 {
     public required int Page { get; set; }

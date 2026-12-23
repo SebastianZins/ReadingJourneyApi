@@ -1,3 +1,7 @@
+using ReadingJourneyApi.Models.Internal;
+
+namespace ReadingJourneyApi.Helpers;
+
 public static class AuthCookies
 {
     public const string Access = "RJ-ACCESS", Refresh = "RJ-REFRESH", Mfa = "RJ-MFA";

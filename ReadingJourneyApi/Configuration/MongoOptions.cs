@@ -1,3 +1,5 @@
+namespace ReadingJourneyApi.Configuration;
+
 public sealed class MongoOptions
 {
     public required string Host { get; init; }

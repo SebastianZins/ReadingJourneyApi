@@ -1,3 +1,8 @@
+using ReadingJourneyApi.DTOs.V1.BookSearch;
+using ReadingJourneyApi.Models.BookSearch;
+
+namespace ReadingJourneyApi.Mappings;
+
 public static class BookSearchQueryMapping
 {
     public static BookSearchQuery FromDto(this BookSearchQueryDto query)

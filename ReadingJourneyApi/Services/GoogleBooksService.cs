@@ -1,7 +1,12 @@
 ﻿using System.Text.Json;
 using Neo4j.Driver;
+using ReadingJourneyApi.DTOs.V1.BookSearch;
+using ReadingJourneyApi.Mappings;
+using ReadingJourneyApi.Models.BookSearch;
 using ReadingJourneyApi.Models.Google;
 using ReadingJourneyApi.Repositories.Google;
+
+namespace ReadingJourneyApi.Services;
 
 public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi)
 {
@@ -42,6 +47,10 @@ public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi)
 
         GoogleResult resultObject = JsonSerializer.Deserialize<GoogleResult>(resultString)
             ?? new GoogleResult(0, new List<GoogleResultItem>());
+        if (resultObject.items == null)
+        {
+            resultObject.items = new List<GoogleResultItem>();
+        }
 
         // filter all results without a title
         int numResultsWithEmpty = resultObject.items.Count(book =>
@@ -67,6 +76,8 @@ public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi)
     public async Task<BookSearchItemDto?> GetBookDetailsByIdAsync(string id, CancellationToken ct)
     {
         string? result = await googleBooksApi.GetVolumeAsync(id, ct);
-        return result is null ? null : JsonSerializer.Deserialize<GoogleResultItem>(result)?.ToDto();
+        return result is null
+            ? null
+            : JsonSerializer.Deserialize<GoogleResultItem>(result)?.ToDto();
     }
 }

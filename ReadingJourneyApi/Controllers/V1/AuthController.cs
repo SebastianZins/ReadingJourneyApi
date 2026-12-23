@@ -1,3 +1,11 @@
+using ReadingJourneyApi.DTOs.V1.Auth;
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Interfaces.Services;
+using ReadingJourneyApi.Models.Internal;
+using ReadingJourneyApi.Services;
+
+namespace ReadingJourneyApi.Controllers.V1;
+
 [ApiVersion("1.0")]
 [ApiController]
 [Route("api/v{version:apiVersion}/auth")]

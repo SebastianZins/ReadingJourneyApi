@@ -1,3 +1,7 @@
+using ReadingJourneyApi.Models.Base;
+
+namespace ReadingJourneyApi.Interfaces.Repositories;
+
 public interface IMongoRepository<T> where T : MongoEntity
 {
     Task<T?> GetByIdAsync(Guid id, CancellationToken ct);

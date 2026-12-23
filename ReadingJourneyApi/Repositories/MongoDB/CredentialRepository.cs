@@ -1,3 +1,10 @@
+using ReadingJourneyApi.Database.MongoDB;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.MongoDB;
+using ReadingJourneyApi.Repositories.Base;
+
+namespace ReadingJourneyApi.Repositories.MongoDB;
+
 public sealed class CredentialRepository(MongoContext db, TimeProvider clock) : MongoRepository<Credential>(db, "credentials", clock), ICredentialRepository
 {
     public Task<Credential?> ByUser(Guid userId, CancellationToken ct)

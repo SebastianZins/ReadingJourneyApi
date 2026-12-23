@@ -1,3 +1,10 @@
+using ReadingJourneyApi.Database.MongoDB;
+using ReadingJourneyApi.Extensions;
+using ReadingJourneyApi.Interfaces.Database;
+using ReadingJourneyApi.Services;
+
+namespace ReadingJourneyApi;
+
 public sealed class Startup(IConfiguration config, IWebHostEnvironment environment)
 {
     public void ConfigureServices(IServiceCollection services)

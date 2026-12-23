@@ -1,4 +1,7 @@
 using Microsoft.AspNetCore.Antiforgery;
+
+namespace ReadingJourneyApi.Middleware;
+
 public sealed class XsrfMiddleware(RequestDelegate next, IWebHostEnvironment env)
 {
     public async Task InvokeAsync(HttpContext ctx)

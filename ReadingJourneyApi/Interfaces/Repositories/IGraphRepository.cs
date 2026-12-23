@@ -1,3 +1,7 @@
+using ReadingJourneyApi.Models.Base;
+
+namespace ReadingJourneyApi.Interfaces.Repositories;
+
 public interface IGraphRepository<T> where T : GraphNode
 {
     Task<T?> ById(Guid id, CancellationToken ct);

@@ -1,6 +1,10 @@
 using Neo4j.Driver;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using ReadingJourneyApi.Models.Base;
+
+namespace ReadingJourneyApi.Database.Memgraph;
+
 public static class GraphMapping
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

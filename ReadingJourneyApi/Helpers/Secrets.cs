@@ -1,4 +1,7 @@
 using System.Security.Cryptography;
+
+namespace ReadingJourneyApi.Helpers;
+
 public static class Secrets
 {
     public static string Token()

@@ -1,3 +1,10 @@
+using ReadingJourneyApi.Interfaces.Database;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.Memgraph;
+using ReadingJourneyApi.Repositories.Base;
+
+namespace ReadingJourneyApi.Repositories.Memgraph;
+
 public sealed class UserRepository(IGraphExecutor db, TimeProvider clock) : MemgraphRepository<User>(db, clock), IUserRepository
 {
     public Task<User?> ByMail(string mail, CancellationToken ct)

@@ -1,5 +1,14 @@
 using Neo4j.Driver;
+using ReadingJourneyApi.Configuration;
+using ReadingJourneyApi.Database.Memgraph;
+using ReadingJourneyApi.Database.MongoDB;
+using ReadingJourneyApi.Interfaces.Database;
+using ReadingJourneyApi.Interfaces.Repositories;
 using ReadingJourneyApi.Repositories.Google;
+using ReadingJourneyApi.Repositories.Memgraph;
+using ReadingJourneyApi.Repositories.MongoDB;
+
+namespace ReadingJourneyApi.Extensions;
 
 public static class StorageExtensions
 {

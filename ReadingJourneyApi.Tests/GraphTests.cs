@@ -1,5 +1,11 @@
 using Xunit;
 using Neo4j.Driver;
+using ReadingJourneyApi.Database.Memgraph;
+using ReadingJourneyApi.Interfaces.Database;
+using ReadingJourneyApi.Models.Memgraph;
+
+namespace ReadingJourneyApi.Tests;
+
 public sealed class GraphTests
 {
     sealed class Reads;

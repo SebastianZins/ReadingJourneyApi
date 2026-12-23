@@ -1,4 +1,11 @@
 using System.Linq.Expressions;
+using ReadingJourneyApi.Database.MongoDB;
+using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.Base;
+
+namespace ReadingJourneyApi.Repositories.Base;
+
 public abstract class MongoRepository<T>(MongoContext context, string name, TimeProvider clock) : IMongoRepository<T> where T : MongoEntity
 {
     protected readonly IMongoCollection<T> Data = context.Collection<T>(name);

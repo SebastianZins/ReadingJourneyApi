@@ -1,5 +1,10 @@
 using System.Linq.Expressions;
-using static GraphMapping;
+using ReadingJourneyApi.Interfaces.Database;
+using ReadingJourneyApi.Models.Base;
+using static ReadingJourneyApi.Database.Memgraph.GraphMapping;
+
+namespace ReadingJourneyApi.Database.Memgraph;
+
 public sealed class NodeQuery<T>(IGraphExecutor executor, string alias) where T : GraphNode
 {
     private readonly string label = Identifier(typeof(T).Name);

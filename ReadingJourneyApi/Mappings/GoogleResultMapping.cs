@@ -1,4 +1,7 @@
 using ReadingJourneyApi.Models.Google;
+using ReadingJourneyApi.DTOs.V1.BookSearch;
+
+namespace ReadingJourneyApi.Mappings;
 
 public static class GoogleResultMapping
 {
