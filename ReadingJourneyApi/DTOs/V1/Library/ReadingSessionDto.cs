@@ -8,7 +8,7 @@ public sealed record ReadingSessionDto(
     Guid Id,
     long CreatedAt,
     long UpdatedAt,
-    Guid BookId,
+    string BookId,
     Guid UserId,
     long SessionStart,
     int SessionStartPage,

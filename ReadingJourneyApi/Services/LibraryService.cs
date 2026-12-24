@@ -89,7 +89,7 @@ namespace ReadingJourneyApi.Services
             {
                 await libraryRepo.RemoveFromLibraryAsync(id, userId, ct);
 
-                await readingSessionService.DeleteAllBookSessionsAsync(ct, claims, book.Id);
+                await readingSessionService.DeleteAllBookSessionsAsync(ct, claims, book.BookId);
             }
         }
 
