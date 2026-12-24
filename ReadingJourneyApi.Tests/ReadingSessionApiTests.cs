@@ -111,10 +111,9 @@ public sealed class ReadingSessionApiTests(ReadingSessionApiTests.MongoFixture m
     }
 
     [Theory]
-    [InlineData("id", true)]
-    [InlineData("bookId", true)]
-    [InlineData("id", false)]
-    public async Task LibraryRemovalOnlyDeletesSessionsForTheOwnedEntry(string key, bool found)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LibraryRemovalOnlyDeletesSessionsForTheOwnedEntry(bool found)
     {
         ReadingSession target = Session(OwnerId, BookId, 100);
         ReadingSession otherBook = Session(OwnerId, OtherBookId, 200);
@@ -129,13 +128,12 @@ public sealed class ReadingSessionApiTests(ReadingSessionApiTests.MongoFixture m
         await using var app = await StartApi(graph, database);
         using var client = app.GetTestClient();
         await AuthenticateWithXsrf(client);
-        string value = key == "id" ? BookId.ToString() : providerId;
-
-        using var response = await client.DeleteAsync($"/api/v1/library/remove/{key}?{key}={value}");
+        using var response = await client.DeleteAsync($"/api/v1/library/remove?id={providerId}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(found ? 2 : 1, graph.Commands.Count);
         Assert.Equal(found, graph.Commands.Any(command => command.Write));
+        Assert.All(graph.Commands, command => Assert.Equal(providerId, command.Parameters["p1"]));
         var remaining = await Collection.Find(x => true).SortBy(x => x.SessionStart).ToListAsync();
         Guid[] expected = found ? [otherBook.Id, otherUser.Id] : [target.Id, otherBook.Id, otherUser.Id];
         Assert.Equal(expected, remaining.Select(session => session.Id));

@@ -86,12 +86,12 @@ public sealed class GraphTests
         var db = new Capture();
         var repository = new LibraryRepository(db, TimeProvider.System);
         Guid userId = Guid.NewGuid();
-        Guid itemId = Guid.NewGuid();
+        const string bookId = "provider-id";
         const string search = "O'Connor";
 
         await repository.GetLibraryItemsByIdsAsync(
             default,
-            [itemId],
+            [bookId],
             userId,
             orderAscending: false,
             orderBy: "title",
@@ -103,27 +103,27 @@ public sealed class GraphTests
         GraphCommand query = db.Last!;
         Assert.False(query.Write);
         Assert.Contains("(u:User)-[:HAS_IN_LIBRARY]->(item:LibraryItem)", query.Text);
-        Assert.Contains("WHERE (u.id = $p0) AND item.id IN $p1 AND (", query.Text);
+        Assert.Contains("WHERE (u.id = $p0) AND item.bookId IN $p1 AND (", query.Text);
         Assert.Contains("coalesce(item.subtitle", query.Text);
         Assert.Contains("any(entry IN coalesce(item.authors, [])", query.Text);
         Assert.EndsWith("ORDER BY item.title DESC, item.id ASC SKIP 10 LIMIT 5", query.Text);
         Assert.DoesNotContain(search, query.Text);
         Assert.Equal(userId.ToString(), query.Parameters["p0"]);
-        Assert.Equal(itemId.ToString(), Assert.Single((object[])query.Parameters["p1"]));
+        Assert.Equal(bookId, Assert.Single((object[])query.Parameters["p1"]));
         Assert.Equal(search, query.Parameters["p2"]);
         await Assert.ThrowsAsync<ArgumentException>(() =>
             repository.GetLibraryItemsByIdsAsync(
                 default,
-                [itemId],
+                [bookId],
                 userId,
                 orderBy: "title DESC RETURN u"
             )
         );
 
-        await repository.GetLibraryItemsByBookIdsAsync(
-            ["provider-id"],
-            userId,
+        await repository.GetLibraryItemsByIdsAsync(
             default,
+            [bookId],
+            userId,
             search: " "
         );
         Assert.Contains("item.bookId IN $p1", db.Last!.Text);
@@ -137,33 +137,34 @@ public sealed class GraphTests
         var db = new Capture();
         var repository = new LibraryRepository(db, TimeProvider.System);
         Guid userId = Guid.NewGuid();
-        Guid itemId = Guid.NewGuid();
+        const string bookId = "provider-id";
 
-        await repository.HideFromLibraryAsync(itemId, userId, default);
+        await repository.HideFromLibraryAsync(bookId, userId, default);
         GraphCommand query = db.Last!;
         Assert.True(query.Write);
         Assert.Equal(
-            [new GraphKey("User", userId), new GraphKey("LibraryItem", itemId)],
+            [new GraphKey("User", userId), new GraphKey("LibraryItem")],
             query.Keys
         );
         Assert.EndsWith(
-            "WHERE (u.id = $p0) AND item.id = $p1 SET item.isHidden = $p2, item.updatedAt = $p3 RETURN 1",
+            "WHERE (u.id = $p0) AND item.bookId = $p1 SET item.isHidden = $p2, item.updatedAt = $p3 RETURN 1",
             query.Text
         );
         Assert.True(Assert.IsType<bool>(query.Parameters["p2"]));
+        Assert.Equal(bookId, query.Parameters["p1"]);
 
-        await repository.ShowInLibraryAsync(itemId, userId, default);
+        await repository.ShowInLibraryAsync(bookId, userId, default);
         Assert.False(Assert.IsType<bool>(db.Last!.Parameters["p2"]));
 
-        await repository.UpdateCommentAsync(itemId, userId, "A reader's note", default);
+        await repository.UpdateCommentAsync(bookId, userId, "A reader's note", default);
         Assert.Contains("SET item.comment = $p2", db.Last!.Text);
         Assert.Equal("A reader's note", db.Last.Parameters["p2"]);
 
-        await repository.UpdateRatingAsync(itemId, userId, null, default);
+        await repository.UpdateRatingAsync(bookId, userId, null, default);
         Assert.Contains("SET item.rating = $p2", db.Last!.Text);
         Assert.Null(db.Last.Parameters["p2"]);
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            repository.UpdateRatingAsync(itemId, userId, 6, default)
+            repository.UpdateRatingAsync(bookId, userId, 6, default)
         );
     }
 
@@ -174,17 +175,15 @@ public sealed class GraphTests
         var db = new Capture();
         var repository = new LibraryRepository(db, TimeProvider.System);
         Guid userId = Guid.NewGuid();
-        Guid itemId = Guid.NewGuid();
+        const string bookId = "provider-id";
 
-        Assert.Null(await repository.GetLibraryItemByIdAsync(itemId, userId, default));
-        Assert.EndsWith("AND item.id = $p1 RETURN item LIMIT 2", db.Last!.Text);
-        Assert.Null(await repository.GetLibraryItemByBookIdAsync("provider-id", userId, default));
+        Assert.Null(await repository.GetLibraryItemAsync(bookId, userId, default));
         Assert.EndsWith("AND item.bookId = $p1 RETURN item LIMIT 2", db.Last!.Text);
 
-        await repository.RemoveFromLibraryByIdAsync(itemId, userId, default);
-        Assert.EndsWith("AND item.id = $p1 DETACH DELETE item RETURN 1", db.Last!.Text);
-        await repository.RemoveFromLibraryByBookIdAsync("provider-id", userId, default);
+        await repository.RemoveFromLibraryAsync(bookId, userId, default);
         Assert.EndsWith("AND item.bookId = $p1 DETACH DELETE item RETURN 1", db.Last!.Text);
+        Assert.Equal(userId.ToString(), db.Last.Parameters["p0"]);
+        Assert.Equal(bookId, db.Last.Parameters["p1"]);
         await repository.RemoveAllFromUserLibraryAsync(userId, default);
         Assert.Equal(
             "MATCH (u:User)-[:HAS_IN_LIBRARY]->(item:LibraryItem) WHERE u.id = $p0 DETACH DELETE item RETURN 1",

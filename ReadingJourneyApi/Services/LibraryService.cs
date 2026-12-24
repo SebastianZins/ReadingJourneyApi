@@ -20,81 +20,44 @@ namespace ReadingJourneyApi.Services
         )
         {
             Guid userId = UserHelper.GetUserId(claims);
-            List<LibraryItem> books = await libraryRepo.GetLibraryItemsAsync(
-                ct,
-                userId,
-                requestData.orderAscending,
-                requestData.orderBy,
-                requestData.skip,
-                requestData.limit,
-                requestData.search
-            );
+            List<LibraryItem> books = new List<LibraryItem>();
+            if (requestData.ids != null)
+            {
+                books = await libraryRepo.GetLibraryItemsByIdsAsync(
+                    ct,
+                    requestData.ids,
+                    userId,
+                    requestData.orderAscending,
+                    requestData.orderBy,
+                    requestData.skip,
+                    requestData.limit,
+                    requestData.search
+                );
+            }
+            else
+            {
+                books = await libraryRepo.GetLibraryItemsAsync(
+                    ct,
+                    userId,
+                    requestData.orderAscending,
+                    requestData.orderBy,
+                    requestData.skip,
+                    requestData.limit,
+                    requestData.search
+                );
+            }
             return books.Select(b => b.ToDto()).ToList();
-        }
-
-        /// <summary>Lists the user's library entries matching internal IDs. Missing IDs are treated as an empty filter list.</summary>
-        public async Task<List<LibraryItemDto>> GetLibraryItemsByIdsAsync(
-            ClaimsPrincipal claims,
-            CancellationToken ct,
-            GetLibraryItemsQueryDto requestData
-        )
-        {
-            Guid userId = UserHelper.GetUserId(claims);
-            List<LibraryItem> books = await libraryRepo.GetLibraryItemsByIdsAsync(
-                ct,
-                requestData.ids ?? [],
-                userId,
-                requestData.orderAscending,
-                requestData.orderBy,
-                requestData.skip,
-                requestData.limit,
-                requestData.search
-            );
-            return books.Select(b => b.ToDto()).ToList();
-        }
-
-        /// <summary>Lists the user's library entries matching provider book IDs. Missing IDs are treated as an empty filter list.</summary>
-        public async Task<List<LibraryItemDto>> GetLibraryItemsByBookIdsAsync(
-            ClaimsPrincipal claims,
-            CancellationToken ct,
-            GetLibraryItemsQueryDto requestData
-        )
-        {
-            Guid userId = UserHelper.GetUserId(claims);
-            List<LibraryItem> books = await libraryRepo.GetLibraryItemsByBookIdsAsync(
-                requestData.bookIds ?? [],
-                userId,
-                ct,
-                requestData.orderAscending,
-                requestData.orderBy,
-                requestData.skip,
-                requestData.limit,
-                requestData.search
-            );
-            return books.Select(b => b.ToDto()).ToList();
-        }
-
-        /// <summary>Returns the user's entry by internal ID, or null.</summary>
-        public async Task<LibraryItemDto?> GetLibraryItemByIdAsync(
-            ClaimsPrincipal claims,
-            Guid id,
-            CancellationToken ct
-        )
-        {
-            Guid userId = UserHelper.GetUserId(claims);
-            LibraryItem? book = await libraryRepo.GetLibraryItemByIdAsync(id, userId, ct);
-            return book?.ToDto();
         }
 
         /// <summary>Returns the user's entry by provider ID, or null.</summary>
-        public async Task<LibraryItemDto?> GetLibraryItemByBookIdAsync(
+        public async Task<LibraryItemDto?> GetLibraryItemAsync(
             ClaimsPrincipal claims,
-            string bookId,
+            string id,
             CancellationToken ct
         )
         {
             Guid userId = UserHelper.GetUserId(claims);
-            LibraryItem? book = await libraryRepo.GetLibraryItemByBookIdAsync(bookId, userId, ct);
+            LibraryItem? book = await libraryRepo.GetLibraryItemAsync(id, userId, ct);
             return book?.ToDto();
         }
 
@@ -112,38 +75,19 @@ namespace ReadingJourneyApi.Services
         }
 
         /// <summary>Removes an owned entry and then deletes MongoDB sessions for that internal item ID.</summary>
-        public async Task RemoveFromLibraryByIdAsync(
+        public async Task RemoveFromLibraryAsync(
             ClaimsPrincipal claims,
-            Guid id,
+            string id,
             CancellationToken ct
         )
         {
             Guid userId = UserHelper.GetUserId(claims);
 
-            LibraryItem? book = await libraryRepo.GetLibraryItemByIdAsync(id, userId, ct);
+            LibraryItem? book = await libraryRepo.GetLibraryItemAsync(id, userId, ct);
 
             if (book != null)
             {
-                await libraryRepo.RemoveFromLibraryByIdAsync(id, userId, ct);
-
-                await readingSessionService.DeleteAllBookSessionsAsync(ct, claims, book.Id);
-            }
-        }
-
-        /// <summary>Resolves the user's provider ID to an internal item ID, removes the entry and deletes its sessions.</summary>
-        public async Task RemoveFromLibraryByBookIdAsync(
-            ClaimsPrincipal claims,
-            string bookId,
-            CancellationToken ct
-        )
-        {
-            Guid userId = UserHelper.GetUserId(claims);
-
-            LibraryItem? book = await libraryRepo.GetLibraryItemByBookIdAsync(bookId, userId, ct);
-
-            if (book != null)
-            {
-                await libraryRepo.RemoveFromLibraryByBookIdAsync(bookId, userId, ct);
+                await libraryRepo.RemoveFromLibraryAsync(id, userId, ct);
 
                 await readingSessionService.DeleteAllBookSessionsAsync(ct, claims, book.Id);
             }
@@ -163,7 +107,7 @@ namespace ReadingJourneyApi.Services
         /// <summary>Marks the entry as hidden and retains its reading sessions.</summary>
         public async Task HideFromLibraryAsync(
             ClaimsPrincipal claims,
-            Guid id,
+            string id,
             CancellationToken ct
         )
         {
@@ -172,7 +116,11 @@ namespace ReadingJourneyApi.Services
         }
 
         /// <summary>Restores visibility of the user's entry.</summary>
-        public async Task ShowInLibraryAsync(ClaimsPrincipal claims, Guid id, CancellationToken ct)
+        public async Task ShowInLibraryAsync(
+            ClaimsPrincipal claims,
+            string id,
+            CancellationToken ct
+        )
         {
             Guid userId = UserHelper.GetUserId(claims);
             await libraryRepo.ShowInLibraryAsync(id, userId, ct);
@@ -181,7 +129,7 @@ namespace ReadingJourneyApi.Services
         /// <summary>Updates the user's comment on an owned entry.</summary>
         public async Task UpdateCommentAsync(
             ClaimsPrincipal claims,
-            Guid id,
+            string id,
             string comment,
             CancellationToken ct
         )
@@ -193,7 +141,7 @@ namespace ReadingJourneyApi.Services
         /// <summary>Updates or clears the rating on an owned entry.</summary>
         public async Task UpdateRatingAsync(
             ClaimsPrincipal claims,
-            Guid id,
+            string id,
             int? rating,
             CancellationToken ct
         )

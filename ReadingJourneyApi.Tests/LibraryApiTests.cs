@@ -18,10 +18,10 @@ public sealed class LibraryApiTests
     private static readonly Guid ItemId = Guid.NewGuid();
 
     [Theory]
-    [InlineData("books", null)]
-    [InlineData("books/id", "id")]
-    [InlineData("books/bookId", "bookId")]
-    public async Task ListRoutesBindFiltersAndReturnMappedBooks(string route, string? idField)
+    [InlineData("books", false)]
+    [InlineData("books", true)]
+    [InlineData("books/bookId", true)]
+    public async Task ListRoutesBindFiltersAndReturnMappedBooks(string route, bool filterByBookId)
     {
         var graph = new GraphTestExecutor(GraphTestExecutor.NodeRow("item", new()
         {
@@ -38,8 +38,7 @@ public sealed class LibraryApiTests
 
         using HttpResponseMessage response = await client.PostAsJsonAsync(Root + route, new
         {
-            ids = new[] { ItemId },
-            bookIds = new[] { BookId },
+            ids = filterByBookId ? new[] { BookId } : null,
             orderAscending = false,
             orderBy = "title",
             skip = 4,
@@ -52,6 +51,7 @@ public sealed class LibraryApiTests
         Assert.Equal(ItemId, book.Id);
         Assert.Equal(BookId, book.BookId);
         Assert.Equal("Dune", book.Title);
+        Assert.NotNull(book.Authors);
         Assert.Equal("Frank Herbert", Assert.Single(book.Authors));
         Assert.Equal(42, book.ReadPages);
         Assert.Equal(EReadingStatus.PAUSED, book.Status);
@@ -60,7 +60,7 @@ public sealed class LibraryApiTests
         Assert.Equal(OwnerId.ToString(), query.Parameters["p0"]);
         Assert.Contains("u.id = $p0", query.Text);
         Assert.EndsWith("ORDER BY item.title DESC, item.id ASC SKIP 4 LIMIT 3", query.Text);
-        if (idField is null)
+        if (!filterByBookId)
         {
             Assert.DoesNotContain("item.id IN", query.Text);
             Assert.DoesNotContain("item.bookId IN", query.Text);
@@ -68,9 +68,9 @@ public sealed class LibraryApiTests
         }
         else
         {
-            Assert.Contains($"item.{idField} IN $p1", query.Text);
+            Assert.Contains("item.bookId IN $p1", query.Text);
             Assert.Equal(
-                idField == "id" ? ItemId.ToString() : BookId,
+                BookId,
                 Assert.Single(Assert.IsType<object[]>(query.Parameters["p1"]))
             );
             Assert.Equal("Dune", query.Parameters["p2"]);
@@ -78,16 +78,16 @@ public sealed class LibraryApiTests
     }
 
     [Theory]
-    [InlineData("books/id")]
+    [InlineData("books")]
     [InlineData("books/bookId")]
-    public async Task FilteredListWithoutIdsReturnsAnEmptyList(string route)
+    public async Task ExplicitlyEmptyIdFilterReturnsAnEmptyList(string route)
     {
         var graph = new GraphTestExecutor();
         await using WebApplication app = await StartApi(graph);
         using HttpClient client = app.GetTestClient();
         await AuthenticateWithXsrf(client);
 
-        using HttpResponseMessage response = await client.PostAsJsonAsync(Root + route, new { });
+        using HttpResponseMessage response = await client.PostAsJsonAsync(Root + route, new { ids = Array.Empty<string>() });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Empty((await response.Content.ReadFromJsonAsync<List<LibraryItemDto>>())!);
@@ -97,20 +97,31 @@ public sealed class LibraryApiTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task MissingBookReturnsNoContent(bool internalId)
+    public async Task GetsAnOwnedBookByProviderIdOrReturnsNoContent(bool exists)
     {
-        var graph = new GraphTestExecutor();
+        var graph = exists ? new GraphTestExecutor(GraphTestExecutor.NodeRow("item", new()
+        {
+            ["id"] = ItemId.ToString(),
+            ["bookId"] = BookId,
+            ["title"] = "Dune",
+        })) : new GraphTestExecutor();
         await using WebApplication app = await StartApi(graph);
         using HttpClient client = app.GetTestClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestScheme);
-        string route = internalId ? $"book/id?id={ItemId}" : $"book/bookId?bookId={BookId}";
+        using HttpResponseMessage response = await client.GetAsync(Root + $"book?id={BookId}");
 
-        using HttpResponseMessage response = await client.GetAsync(Root + route);
-
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(exists ? HttpStatusCode.OK : HttpStatusCode.NoContent, response.StatusCode);
+        if (exists)
+        {
+            var book = await response.Content.ReadFromJsonAsync<LibraryItemDto>();
+            Assert.NotNull(book);
+            Assert.Equal(ItemId, book.Id);
+            Assert.Equal(BookId, book.BookId);
+        }
         GraphCommand query = Assert.Single(graph.Commands);
+        Assert.Contains("item.bookId = $p1", query.Text);
         Assert.Equal(OwnerId.ToString(), query.Parameters["p0"]);
-        Assert.Equal(internalId ? ItemId.ToString() : BookId, query.Parameters["p1"]);
+        Assert.Equal(BookId, query.Parameters["p1"]);
     }
 
     [Fact]
@@ -120,55 +131,54 @@ public sealed class LibraryApiTests
         await using WebApplication app = await StartApi(graph);
         using HttpClient client = app.GetTestClient();
 
-        using HttpResponseMessage response = await client.GetAsync(Root + $"book/id?id={ItemId}");
+        using HttpResponseMessage response = await client.GetAsync(Root + $"book?id={BookId}");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Empty(graph.Commands);
     }
 
-    [Fact]
-    public async Task AddingABookRequiresPostAndXsrfAndWritesForTheAuthenticatedOwner()
+    [Theory]
+    [InlineData(null, EReadingStatus.UNREAD)]
+    [InlineData(EReadingStatus.READING, EReadingStatus.READING)]
+    public async Task AddingABookUsesPutAndXsrfAndFillsServerDefaults(
+        EReadingStatus? requestedStatus, EReadingStatus expectedStatus
+    )
     {
         var graph = new GraphTestExecutor(GraphTestExecutor.Row("createdAt", 123L));
         await using WebApplication app = await StartApi(graph);
         using HttpClient client = app.GetTestClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestScheme);
-        var book = new LibraryItemDto(
-            Id: ItemId, CreatedAt: 0, UpdatedAt: 0, BookId: BookId, IsHidden: false,
-            TotalPages: 300, ReadPages: 42, Started: null, Finished: null, TotalReadingTime: null,
-            Comment: "", Rating: null, Title: "Dune", Subtitle: null, Authors: ["Frank Herbert"],
-            Publisher: null, PublishedDate: null, Categories: ["Science fiction"],
-            Status: EReadingStatus.READING
-        );
+        var book = new { bookId = BookId, title = "Dune", totalPages = 300, status = requestedStatus };
 
-        using HttpResponseMessage get = await client.GetAsync(Root + "book");
-        Assert.Equal(HttpStatusCode.MethodNotAllowed, get.StatusCode);
-        using HttpResponseMessage withoutXsrf = await client.PostAsJsonAsync(Root + "book", book);
+        using HttpResponseMessage withoutXsrf = await client.PutAsJsonAsync(Root + "book", book);
         Assert.Equal(HttpStatusCode.BadRequest, withoutXsrf.StatusCode);
         Assert.Empty(graph.Commands);
 
         await AuthenticateWithXsrf(client);
-        using HttpResponseMessage response = await client.PostAsJsonAsync(Root + "book", book);
+        using HttpResponseMessage unsupported = await client.PostAsJsonAsync(Root + "book", book);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, unsupported.StatusCode);
+        using HttpResponseMessage response = await client.PutAsJsonAsync(Root + "book", book);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         GraphCommand command = Assert.Single(graph.Commands);
         Assert.True(command.Write);
         Assert.Equal(OwnerId.ToString(), command.Parameters["sourceId"]);
-        Assert.Equal(ItemId.ToString(), command.Parameters["id"]);
+        Assert.NotEqual(Guid.Empty, Guid.Parse(Assert.IsType<string>(command.Parameters["id"])));
         var properties = Assert.IsType<Dictionary<string, object>>(command.Parameters["props"]);
         Assert.Equal(BookId, properties["bookId"]);
-        Assert.Equal(42, properties["readPages"]);
-        Assert.Equal("READING", properties["status"]);
-        Assert.Equal("Frank Herbert", Assert.Single(Assert.IsType<List<string>>(properties["authors"])));
+        Assert.Equal(0, properties["readPages"]);
+        Assert.Equal(false, properties["isHidden"]);
+        Assert.Equal(expectedStatus.ToString(), properties["status"]);
+        Assert.Empty(Assert.IsType<List<string>>(properties["authors"]));
+        Assert.Equal(expectedStatus == EReadingStatus.READING, properties.ContainsKey("started"));
     }
 
     [Theory]
-    [InlineData("DELETE", "hide", "", "isHidden", true)]
-    [InlineData("PATCH", "show", "", "isHidden", false)]
-    [InlineData("PATCH", "comment", "&comment=Great%20book", "comment", "Great book")]
-    [InlineData("PATCH", "rating", "&rating=4", "rating", 4)]
+    [InlineData("hide", "", "isHidden", true)]
+    [InlineData("show", "", "isHidden", false)]
+    [InlineData("comment", "&comment=Great%20book", "comment", "Great book")]
+    [InlineData("rating", "&rating=4", "rating", 4)]
     public async Task UpdateRoutesWriteTheRequestedValueForTheOwner(
-        string method,
         string route,
         string queryString,
         string property,
@@ -180,15 +190,15 @@ public sealed class LibraryApiTests
         using HttpClient client = app.GetTestClient();
         await AuthenticateWithXsrf(client);
 
-        using var request = new HttpRequestMessage(new HttpMethod(method), $"{Root}{route}?id={ItemId}{queryString}");
+        using var request = new HttpRequestMessage(HttpMethod.Patch, $"{Root}{route}?id={BookId}{queryString}");
         using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         GraphCommand command = Assert.Single(graph.Commands);
         Assert.True(command.Write);
-        Assert.Contains($"WHERE (u.id = $p0) AND item.id = $p1 SET item.{property} = $p2", command.Text);
+        Assert.Contains($"WHERE (u.id = $p0) AND item.bookId = $p1 SET item.{property} = $p2", command.Text);
         Assert.Equal(OwnerId.ToString(), command.Parameters["p0"]);
-        Assert.Equal(ItemId.ToString(), command.Parameters["p1"]);
+        Assert.Equal(BookId, command.Parameters["p1"]);
         Assert.Equal(expectedValue, command.Parameters["p2"]);
     }
 }

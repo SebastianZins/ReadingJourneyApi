@@ -24,21 +24,6 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
         return Ok(books);
     }
 
-    /// <summary>Returns a page of entries matching the supplied internal IDs.</summary>
-    [HttpPost("books/id")]
-    public async Task<ActionResult> GetLibraryItemsByIdsAsync(
-        CancellationToken ct,
-        [FromBody] GetLibraryItemsQueryDto requestData
-    )
-    {
-        List<LibraryItemDto> books = await libraryService.GetLibraryItemsByIdsAsync(
-            User,
-            ct,
-            requestData
-        );
-        return Ok(books);
-    }
-
     /// <summary>Returns a page of entries matching the supplied provider book IDs.</summary>
     [HttpPost("books/bookId")]
     public async Task<ActionResult> GetLibraryItemsByBooksIdsAsync(
@@ -46,7 +31,7 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
         [FromBody] GetLibraryItemsQueryDto requestData
     )
     {
-        List<LibraryItemDto> books = await libraryService.GetLibraryItemsByBookIdsAsync(
+        List<LibraryItemDto> books = await libraryService.GetLibraryItemsAsync(
             User,
             ct,
             requestData
@@ -54,30 +39,19 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
         return Ok(books);
     }
 
-    /// <summary>Returns the caller's entry by internal ID, or HTTP 204 when it is absent.</summary>
-    [HttpGet("book/id")]
-    public async Task<ActionResult> GetLibraryItemByIdAsync(
-        CancellationToken ct,
-        [FromQuery] Guid id
-    )
-    {
-        LibraryItemDto? book = await libraryService.GetLibraryItemByIdAsync(User, id, ct);
-        return Ok(book);
-    }
-
     /// <summary>Returns the caller's entry by provider book ID, or HTTP 204 when it is absent.</summary>
-    [HttpGet("book/bookId")]
+    [HttpGet("book")]
     public async Task<ActionResult> GetLibraryItemByBookIdAsync(
         CancellationToken ct,
-        [FromQuery] string bookId
+        [FromQuery] string id
     )
     {
-        LibraryItemDto? book = await libraryService.GetLibraryItemByBookIdAsync(User, bookId, ct);
+        LibraryItemDto? book = await libraryService.GetLibraryItemAsync(User, id, ct);
         return Ok(book);
     }
 
     /// <summary>Creates or replaces an entry in the caller's library.</summary>
-    [HttpPost("book")]
+    [HttpPut("book")]
     public async Task<ActionResult> AddToLibraryAsync(
         CancellationToken ct,
         [FromBody] LibraryItemDto item
@@ -87,31 +61,23 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
         return Ok();
     }
 
-    /// <summary>Permanently removes the entry and its reading sessions by internal ID.</summary>
-    [HttpDelete("remove/id")]
-    public async Task<ActionResult> RemoveFromLibraryByIdAsync(
-        CancellationToken ct,
-        [FromQuery] Guid id
-    )
-    {
-        await libraryService.RemoveFromLibraryByIdAsync(User, id, ct);
-        return Ok();
-    }
-
     /// <summary>Permanently removes the entry identified by its provider ID and deletes its reading sessions.</summary>
-    [HttpDelete("remove/bookId")]
-    public async Task<ActionResult> RemoveFromLibraryByBookIdAsync(
+    [HttpDelete("remove")]
+    public async Task<ActionResult> RemoveFromLibraryAsync(
         CancellationToken ct,
-        [FromQuery] string bookId
+        [FromQuery] string id
     )
     {
-        await libraryService.RemoveFromLibraryByBookIdAsync(User, bookId, ct);
+        await libraryService.RemoveFromLibraryAsync(User, id, ct);
         return Ok();
     }
 
     /// <summary>Hides the entry while retaining its reading sessions.</summary>
-    [HttpDelete("hide")]
-    public async Task<ActionResult> HideFromLibraryAsync(CancellationToken ct, [FromQuery] Guid id)
+    [HttpPatch("hide")]
+    public async Task<ActionResult> HideFromLibraryAsync(
+        CancellationToken ct,
+        [FromQuery] string id
+    )
     {
         await libraryService.HideFromLibraryAsync(User, id, ct);
         return Ok();
@@ -119,7 +85,7 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
 
     /// <summary>Makes a hidden library entry visible again.</summary>
     [HttpPatch("show")]
-    public async Task<ActionResult> ShowInLibraryAsync(CancellationToken ct, [FromQuery] Guid id)
+    public async Task<ActionResult> ShowInLibraryAsync(CancellationToken ct, [FromQuery] string id)
     {
         await libraryService.ShowInLibraryAsync(User, id, ct);
         return Ok();
@@ -129,7 +95,7 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
     [HttpPatch("comment")]
     public async Task<ActionResult> UpdateCommentAsync(
         CancellationToken ct,
-        [FromQuery] Guid id,
+        [FromQuery] string id,
         [FromQuery] string comment
     )
     {
@@ -141,7 +107,7 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
     [HttpPatch("rating")]
     public async Task<ActionResult> UpdateRatingAsync(
         CancellationToken ct,
-        [FromQuery] Guid id,
+        [FromQuery] string id,
         [FromQuery] int rating
     )
     {
