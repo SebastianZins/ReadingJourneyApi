@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using MongoDB.Driver;
 using ReadingJourneyApi.DTOs.V1.Library;
 using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.Interfaces.Database;
@@ -11,11 +12,12 @@ using static ReadingJourneyApi.Tests.ApiTestHost;
 
 namespace ReadingJourneyApi.Tests;
 
-public sealed class LibraryApiTests
+public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<MongoTestFixture>
 {
     private const string Root = "/api/v1/library/";
     private const string BookId = "provider-edition";
     private static readonly Guid ItemId = Guid.NewGuid();
+    private readonly IMongoDatabase database = mongo.CreateDatabase();
 
     [Theory]
     [InlineData("books", false)]
@@ -32,7 +34,7 @@ public sealed class LibraryApiTests
             ["readPages"] = 42L,
             ["status"] = "PAUSED",
         }));
-        await using WebApplication app = await StartApi(graph);
+        await using WebApplication app = await StartApi(graph, database);
         using HttpClient client = app.GetTestClient();
         await AuthenticateWithXsrf(client);
 
@@ -83,7 +85,7 @@ public sealed class LibraryApiTests
     public async Task ExplicitlyEmptyIdFilterReturnsAnEmptyList(string route)
     {
         var graph = new GraphTestExecutor();
-        await using WebApplication app = await StartApi(graph);
+        await using WebApplication app = await StartApi(graph, database);
         using HttpClient client = app.GetTestClient();
         await AuthenticateWithXsrf(client);
 
@@ -105,7 +107,7 @@ public sealed class LibraryApiTests
             ["bookId"] = BookId,
             ["title"] = "Dune",
         })) : new GraphTestExecutor();
-        await using WebApplication app = await StartApi(graph);
+        await using WebApplication app = await StartApi(graph, database);
         using HttpClient client = app.GetTestClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestScheme);
         using HttpResponseMessage response = await client.GetAsync(Root + $"book?id={BookId}");
@@ -128,7 +130,7 @@ public sealed class LibraryApiTests
     public async Task AnonymousRequestsCannotReadTheLibrary()
     {
         var graph = new GraphTestExecutor();
-        await using WebApplication app = await StartApi(graph);
+        await using WebApplication app = await StartApi(graph, database);
         using HttpClient client = app.GetTestClient();
 
         using HttpResponseMessage response = await client.GetAsync(Root + $"book?id={BookId}");
@@ -145,7 +147,7 @@ public sealed class LibraryApiTests
     )
     {
         var graph = new GraphTestExecutor(GraphTestExecutor.Row("createdAt", 123L));
-        await using WebApplication app = await StartApi(graph);
+        await using WebApplication app = await StartApi(graph, database);
         using HttpClient client = app.GetTestClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestScheme);
         var book = new { bookId = BookId, title = "Dune", totalPages = 300, status = requestedStatus };
@@ -186,7 +188,7 @@ public sealed class LibraryApiTests
     )
     {
         var graph = new GraphTestExecutor();
-        await using WebApplication app = await StartApi(graph);
+        await using WebApplication app = await StartApi(graph, database);
         using HttpClient client = app.GetTestClient();
         await AuthenticateWithXsrf(client);
 

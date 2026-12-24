@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Mongo2Go;
 using MongoDB.Driver;
 using ReadingJourneyApi.Database.MongoDB;
 using ReadingJourneyApi.DTOs.V1.Library;
@@ -15,14 +14,14 @@ using static ReadingJourneyApi.Tests.ApiTestHost;
 
 namespace ReadingJourneyApi.Tests;
 
-public sealed class ReadingSessionApiTests(ReadingSessionApiTests.MongoFixture mongo)
-    : IClassFixture<ReadingSessionApiTests.MongoFixture>
+public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
+    : IClassFixture<MongoTestFixture>
 {
     private const string Root = "/api/v1/readingSession";
     private static readonly Guid BookId = Guid.NewGuid();
     private static readonly Guid OtherBookId = Guid.NewGuid();
     private static readonly Guid OtherUserId = Guid.NewGuid();
-    private readonly IMongoDatabase database = mongo.Client.GetDatabase("reading_" + Guid.NewGuid().ToString("N"));
+    private readonly IMongoDatabase database = mongo.CreateDatabase();
 
     [Theory]
     [InlineData(false, false, 1, 200)]
@@ -164,10 +163,4 @@ public sealed class ReadingSessionApiTests(ReadingSessionApiTests.MongoFixture m
         return new ReadingSession { UserId = owner, BookId = book, SessionStart = start, SessionEnd = end, IsPaused = paused };
     }
 
-    public sealed class MongoFixture : IDisposable
-    {
-        private readonly MongoDbRunner runner = MongoDbRunner.Start();
-        public IMongoClient Client => new MongoClient(runner.ConnectionString);
-        public void Dispose() => runner.Dispose();
-    }
 }
