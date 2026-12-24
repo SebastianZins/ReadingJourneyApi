@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
@@ -25,7 +26,7 @@ internal static class ApiTestHost
     internal const string TestScheme = "LibraryTest";
     internal static readonly Guid OwnerId = Guid.NewGuid();
 
-    internal static async Task<WebApplication> StartApi(GraphTestExecutor graph, IMongoDatabase? database = null)
+    internal static async Task<WebApplication> StartApi(GraphTestExecutor graph, IMongoDatabase database)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -37,10 +38,8 @@ internal static class ApiTestHost
         builder.WebHost.UseTestServer();
         new Startup(builder.Configuration, builder.Environment).ConfigureServices(builder.Services);
         builder.Services.AddSingleton<IGraphExecutor>(graph);
-        if (database is not null)
-        {
-            builder.Services.AddSingleton(database);
-        }
+        builder.Services.RemoveAll<IMongoDatabase>();
+        builder.Services.AddSingleton(database);
         builder.Services.Configure<KeyManagementOptions>(options =>
             options.XmlRepository = new InMemoryKeyRepository()
         );
