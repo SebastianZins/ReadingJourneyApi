@@ -5,6 +5,7 @@ namespace ReadingJourneyApi.Mappings;
 
 public static class LibraryItemMapping
 {
+    /// <summary>Maps a library entry, including its reading status, to the HTTP representation.</summary>
     public static LibraryItemDto ToDto(this LibraryItem book)
     {
         return new(
@@ -25,10 +26,12 @@ public static class LibraryItemMapping
             book.Authors,
             book.Publisher,
             book.PublishedDate,
-            book.Categories
+            book.Categories,
+            book.Status
         );
     }
 
+    /// <summary>Maps the HTTP representation, including its reading status, to a graph node.</summary>
     public static LibraryItem FromDto(this LibraryItemDto book)
     {
         return new LibraryItem(
@@ -49,7 +52,8 @@ public static class LibraryItemMapping
             book.Authors,
             book.Publisher,
             book.PublishedDate,
-            book.Categories
+            book.Categories,
+            book.Status
         );
     }
 }

@@ -4,13 +4,39 @@ namespace ReadingJourneyApi.Models.MongoDB
 {
     public class ReadingSession : MongoEntity
     {
-        public required Guid BookId { get; set; } = Guid.Empty;
-        public required Guid UserId { get; set; } = Guid.Empty;
-        public required long SessionStart { get; set; } =
-            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        public required int SessionStartPage { get; set; } = 0;
+        public Guid BookId { get; set; } = Guid.Empty;
+        public Guid UserId { get; set; } = Guid.Empty;
+        public long SessionStart { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        public int SessionStartPage { get; set; } = 0;
         public long? SessionEnd { get; set; } = null;
         public int? SessionEndPage { get; set; } = null;
         public bool IsPaused { get; set; } = false;
+
+        public ReadingSession() { }
+
+        public ReadingSession(
+            Guid Id,
+            long CreatedAt,
+            long UpdatedAt,
+            Guid BookId,
+            Guid UserId,
+            long SessionStart,
+            int SessionStartPage,
+            long? SessionEnd,
+            int? SessionEndPage,
+            bool IsPaused
+        )
+        {
+            this.Id = Id;
+            this.CreatedAt = CreatedAt;
+            this.UpdatedAt = UpdatedAt;
+            this.BookId = BookId;
+            this.UserId = UserId;
+            this.SessionStart = SessionStart;
+            this.SessionStartPage = SessionStartPage;
+            this.SessionEnd = SessionEnd;
+            this.SessionEndPage = SessionEndPage;
+            this.IsPaused = IsPaused;
+        }
     }
 }

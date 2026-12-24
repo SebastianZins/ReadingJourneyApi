@@ -1,4 +1,5 @@
-﻿using ReadingJourneyApi.Models.Base;
+﻿using ReadingJourneyApi.Enums;
+using ReadingJourneyApi.Models.Base;
 
 namespace ReadingJourneyApi.Models.Memgraph.Nodes;
 
@@ -19,6 +20,7 @@ public class LibraryItem : GraphNode
     public string? Publisher { get; set; }
     public string? PublishedDate { get; set; }
     public List<string> Categories { get; set; } = new List<string>();
+    public EReadingStatus Status { get; set; } = EReadingStatus.UNREAD;
 
     public LibraryItem() { }
 
@@ -40,7 +42,8 @@ public class LibraryItem : GraphNode
         List<string> Authors,
         string? Publisher,
         string? PublishedDate,
-        List<string> Categories
+        List<string> Categories,
+        EReadingStatus Status
     )
     {
         this.Id = Id;
@@ -61,5 +64,6 @@ public class LibraryItem : GraphNode
         this.Publisher = Publisher;
         this.PublishedDate = PublishedDate;
         this.Categories = Categories;
+        this.Status = Status;
     }
 }

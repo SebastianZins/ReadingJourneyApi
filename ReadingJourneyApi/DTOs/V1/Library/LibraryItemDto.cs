@@ -1,5 +1,8 @@
-﻿namespace ReadingJourneyApi.DTOs.V1.Library;
+using ReadingJourneyApi.Enums;
 
+namespace ReadingJourneyApi.DTOs.V1.Library;
+
+/// <summary>A library entry with its provider book ID, reading progress and reading status.</summary>
 public sealed record LibraryItemDto(
     Guid Id,
     long CreatedAt,
@@ -18,5 +21,6 @@ public sealed record LibraryItemDto(
     List<string> Authors,
     string? Publisher,
     string? PublishedDate,
-    List<string> Categories
+    List<string> Categories,
+    EReadingStatus Status
 );

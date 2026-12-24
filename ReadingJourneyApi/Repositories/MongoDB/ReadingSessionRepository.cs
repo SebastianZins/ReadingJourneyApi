@@ -1,5 +1,4 @@
-﻿using ReadingJourneyApi.Database.MongoDB;
-using ReadingJourneyApi.Helpers;
+using ReadingJourneyApi.Database.MongoDB;
 using ReadingJourneyApi.Interfaces.Repositories;
 using ReadingJourneyApi.Models.MongoDB;
 using ReadingJourneyApi.Repositories.Base;
@@ -10,20 +9,19 @@ namespace ReadingJourneyApi.Repositories.MongoDB
         : MongoRepository<ReadingSession>(db, "readingSessions", clock),
             IReadingSessionRepository
     {
+        /// <inheritdoc/>
         public async Task<List<ReadingSession>> GetSessionsAsync(
             CancellationToken ct,
             Guid userId,
-            Guid bookId,
-            string orderBy = "sessionStart",
-            bool orderAscending = false,
-            int skip = 0,
-            int limit = 0,
-            bool onlyRunning = false,
-            bool onlyPaused = false
+            Guid? bookId,
+            string orderBy,
+            bool orderAscending,
+            int skip,
+            int limit,
+            bool onlyRunning,
+            bool onlyPaused
         )
         {
-            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-
             FilterDefinitionBuilder<ReadingSession> filterBuilder =
                 new FilterDefinitionBuilder<ReadingSession>();
 
@@ -32,8 +30,13 @@ namespace ReadingJourneyApi.Repositories.MongoDB
             >()
             {
                 filterBuilder.Eq(x => x.UserId, userId),
-                filterBuilder.Eq(x => x.BookId, bookId),
             };
+
+            if (bookId != null)
+            {
+                filters.Add(filterBuilder.Eq(x => x.BookId, bookId));
+            }
+
             if (onlyRunning || onlyPaused)
             {
                 filters.Add(filterBuilder.Eq(x => x.SessionEnd, null));
@@ -54,24 +57,84 @@ namespace ReadingJourneyApi.Repositories.MongoDB
             return sessions;
         }
 
+        /// <inheritdoc/>
         public async Task<ReadingSession?> GetSessionAsync(
             CancellationToken ct,
             Guid userId,
             Guid sessionId
         )
         {
-            ReadingSession? session = await One(x => x.UserId == userId && x.Id == sessionId, ct);
+            FilterDefinitionBuilder<ReadingSession> filterBuilder =
+                new FilterDefinitionBuilder<ReadingSession>();
+
+            FilterDefinition<ReadingSession> filter = filterBuilder.And(
+                filterBuilder.Eq(x => x.UserId, userId),
+                filterBuilder.Eq(x => x.Id, sessionId)
+            );
+
+            ReadingSession? session = await One(filter, ct);
             return session;
         }
 
-        public async Task<ReadingSession?> GetRunnningSession(
+        /// <inheritdoc/>
+        public async Task DeleteSessionAsync(CancellationToken ct, Guid userId, Guid sessionId)
+        {
+            FilterDefinitionBuilder<ReadingSession> filterBuilder =
+                new FilterDefinitionBuilder<ReadingSession>();
+
+            FilterDefinition<ReadingSession> filter = filterBuilder.And(
+                filterBuilder.Eq(x => x.UserId, userId),
+                filterBuilder.Eq(x => x.Id, sessionId)
+            );
+
+            await DeleteAsync(filter, ct);
+        }
+
+        /// <inheritdoc/>
+        public async Task DeleteAllBookSessionsAsync(CancellationToken ct, Guid userId, Guid bookId)
+        {
+            FilterDefinitionBuilder<ReadingSession> filterBuilder =
+                new FilterDefinitionBuilder<ReadingSession>();
+
+            FilterDefinition<ReadingSession> filter = filterBuilder.And(
+                filterBuilder.Eq(x => x.UserId, userId),
+                filterBuilder.Eq(x => x.BookId, bookId)
+            );
+
+            await DeleteMany(filter, ct);
+        }
+
+        /// <inheritdoc/>
+        public async Task DeleteAllUserSessionsAsync(CancellationToken ct, Guid userId)
+        {
+            await DeleteMany(
+                new FilterDefinitionBuilder<ReadingSession>().Eq(x => x.UserId, userId),
+                ct
+            );
+        }
+
+        /// <inheritdoc/>
+        public async Task<bool> UpdateSessionAsync(
             CancellationToken ct,
             Guid userId,
-            Guid sessionId
+            ReadingSession session
         )
         {
-            ReadingSession? session = await One(x => x.UserId == userId && x.Id == sessionId, ct);
-            return session;
+            long original = session.UpdatedAt;
+            UpdateDefinition<ReadingSession> update = Builders<ReadingSession>.Update
+                .Set(x => x.SessionStart, session.SessionStart)
+                .Set(x => x.SessionStartPage, session.SessionStartPage)
+                .Set(x => x.SessionEnd, session.SessionEnd)
+                .Set(x => x.SessionEndPage, session.SessionEndPage)
+                .Set(x => x.IsPaused, session.IsPaused)
+                .Set(x => x.UpdatedAt, Math.Max(Now, original + 1));
+
+            UpdateResult result = await Data.UpdateOneAsync(
+                x => x.UserId == userId && x.Id == session.Id && x.UpdatedAt == original,
+                update,
+                cancellationToken: ct
+            );
+            return result.MatchedCount == 1;
         }
     }
 }

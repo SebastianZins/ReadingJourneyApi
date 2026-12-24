@@ -1,33 +1,20 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Claims;
-using System.Text.Encodings.Web;
-using System.Xml.Linq;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.DataProtection.KeyManagement;
-using Microsoft.AspNetCore.DataProtection.Repositories;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using ReadingJourneyApi.Controllers.V1;
 using ReadingJourneyApi.DTOs.V1.Library;
-using ReadingJourneyApi.Extensions;
+using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.Interfaces.Database;
 using Xunit;
+using static ReadingJourneyApi.Tests.ApiTestHost;
 
 namespace ReadingJourneyApi.Tests;
 
 public sealed class LibraryApiTests
 {
     private const string Root = "/api/v1/library/";
-    private const string TestScheme = "LibraryTest";
     private const string BookId = "provider-edition";
-    private static readonly Guid OwnerId = Guid.NewGuid();
     private static readonly Guid ItemId = Guid.NewGuid();
 
     [Theory]
@@ -43,6 +30,7 @@ public sealed class LibraryApiTests
             ["title"] = "Dune",
             ["authors"] = new[] { "Frank Herbert" },
             ["readPages"] = 42L,
+            ["status"] = "PAUSED",
         }));
         await using WebApplication app = await StartApi(graph);
         using HttpClient client = app.GetTestClient();
@@ -66,6 +54,7 @@ public sealed class LibraryApiTests
         Assert.Equal("Dune", book.Title);
         Assert.Equal("Frank Herbert", Assert.Single(book.Authors));
         Assert.Equal(42, book.ReadPages);
+        Assert.Equal(EReadingStatus.PAUSED, book.Status);
 
         GraphCommand query = Assert.Single(graph.Commands);
         Assert.Equal(OwnerId.ToString(), query.Parameters["p0"]);
@@ -148,7 +137,8 @@ public sealed class LibraryApiTests
             Id: ItemId, CreatedAt: 0, UpdatedAt: 0, BookId: BookId, IsHidden: false,
             TotalPages: 300, ReadPages: 42, Started: null, Finished: null, TotalReadingTime: null,
             Comment: "", Rating: null, Title: "Dune", Subtitle: null, Authors: ["Frank Herbert"],
-            Publisher: null, PublishedDate: null, Categories: ["Science fiction"]
+            Publisher: null, PublishedDate: null, Categories: ["Science fiction"],
+            Status: EReadingStatus.READING
         );
 
         using HttpResponseMessage get = await client.GetAsync(Root + "book");
@@ -168,6 +158,7 @@ public sealed class LibraryApiTests
         var properties = Assert.IsType<Dictionary<string, object>>(command.Parameters["props"]);
         Assert.Equal(BookId, properties["bookId"]);
         Assert.Equal(42, properties["readPages"]);
+        Assert.Equal("READING", properties["status"]);
         Assert.Equal("Frank Herbert", Assert.Single(Assert.IsType<List<string>>(properties["authors"])));
     }
 
@@ -199,68 +190,5 @@ public sealed class LibraryApiTests
         Assert.Equal(OwnerId.ToString(), command.Parameters["p0"]);
         Assert.Equal(ItemId.ToString(), command.Parameters["p1"]);
         Assert.Equal(expectedValue, command.Parameters["p2"]);
-    }
-
-    private static async Task<WebApplication> StartApi(GraphTestExecutor graph)
-    {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
-        {
-            EnvironmentName = "Development",
-            ApplicationName = typeof(LibraryController).Assembly.GetName().Name!,
-        });
-        builder.Logging.ClearProviders();
-        builder.Logging.AddConsole();
-        builder.WebHost.UseTestServer();
-        new Startup(builder.Configuration, builder.Environment).ConfigureServices(builder.Services);
-        builder.Services.AddSingleton<IGraphExecutor>(graph);
-        builder.Services.Configure<KeyManagementOptions>(options =>
-            options.XmlRepository = new InMemoryKeyRepository()
-        );
-        builder.Services.AddAuthentication(TestScheme)
-            .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(TestScheme, _ => { });
-        var app = builder.Build();
-        app.UseSecurity(local: true);
-        app.MapControllers();
-        await app.StartAsync();
-        return app;
-    }
-
-    private static async Task AuthenticateWithXsrf(HttpClient client)
-    {
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestScheme);
-        using HttpResponseMessage response = await client.GetAsync("/api/v1/auth/xsrf");
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string csrf = Assert.Single(cookies, cookie => cookie.StartsWith("RJ-CSRF=")).Split(';')[0];
-        string xsrf = Assert.Single(cookies, cookie => cookie.StartsWith("RJ-XSRF-TOKEN=")).Split(';')[0];
-        client.DefaultRequestHeaders.Add("Cookie", csrf);
-        client.DefaultRequestHeaders.Add("X-RJ-XSRF-TOKEN", xsrf["RJ-XSRF-TOKEN=".Length..]);
-    }
-
-    private sealed class TestAuthenticationHandler(
-        IOptionsMonitor<AuthenticationSchemeOptions> options,
-        ILoggerFactory logger,
-        UrlEncoder encoder
-    ) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
-    {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-        {
-            if (Request.Headers.Authorization != TestScheme)
-            {
-                return Task.FromResult(AuthenticateResult.NoResult());
-            }
-
-            var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", OwnerId.ToString())], TestScheme));
-            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(user, TestScheme)));
-        }
-    }
-
-    private sealed class InMemoryKeyRepository : IXmlRepository
-    {
-        private readonly List<XElement> keys = [];
-
-        public IReadOnlyCollection<XElement> GetAllElements() => [.. keys];
-
-        public void StoreElement(XElement element, string friendlyName) => keys.Add(new XElement(element));
     }
 }

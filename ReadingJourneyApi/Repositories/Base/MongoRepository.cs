@@ -13,14 +13,24 @@ public abstract class MongoRepository<T>(MongoContext context, string name, Time
     protected readonly IMongoCollection<T> Data = context.Collection<T>(name);
     protected long Now => clock.At();
 
-    protected async Task<T?> One(Expression<Func<T, bool>> filter, CancellationToken ct)
+    protected async Task<T?> One(FilterDefinition<T> filter, CancellationToken ct)
     {
         return await Data.Find(filter).FirstOrDefaultAsync(ct);
     }
 
-    protected async Task<long> DeleteMany(Expression<Func<T, bool>> filter, CancellationToken ct)
+    protected Task<T?> One(Expression<Func<T, bool>> filter, CancellationToken ct)
+    {
+        return One(new ExpressionFilterDefinition<T>(filter), ct);
+    }
+
+    protected async Task<long> DeleteMany(FilterDefinition<T> filter, CancellationToken ct)
     {
         return (await Data.DeleteManyAsync(filter, ct)).DeletedCount;
+    }
+
+    protected Task<long> DeleteMany(Expression<Func<T, bool>> filter, CancellationToken ct)
+    {
+        return DeleteMany(new ExpressionFilterDefinition<T>(filter), ct);
     }
 
     protected async Task<T?> Change(
@@ -44,7 +54,7 @@ public abstract class MongoRepository<T>(MongoContext context, string name, Time
 
     /// <summary>Reads a page of matching documents ordered by ID.</summary>
     protected async Task<List<T>> Page(
-        Expression<Func<T, bool>> filter,
+        FilterDefinition<T> filter,
         int skip,
         int limit,
         CancellationToken ct
@@ -57,9 +67,9 @@ public abstract class MongoRepository<T>(MongoContext context, string name, Time
             .ToListAsync(ct);
     }
 
-    /// <summary>Reads a page of matching documents ordered by ID.</summary>
+    /// <summary>Reads a page ordered by the requested field.</summary>
     protected async Task<List<T>> PageSorted(
-        Expression<Func<T, bool>> filter,
+        FilterDefinition<T> filter,
         int skip,
         int limit,
         string sortBy,
@@ -125,5 +135,10 @@ public abstract class MongoRepository<T>(MongoContext context, string name, Time
     public async Task<bool> DeleteAsync(Guid id, CancellationToken ct)
     {
         return (await Data.DeleteOneAsync(x => x.Id == id, ct)).DeletedCount == 1;
+    }
+
+    protected async Task<bool> DeleteAsync(FilterDefinition<T> filter, CancellationToken ct)
+    {
+        return (await Data.DeleteOneAsync(filter, ct)).DeletedCount == 1;
     }
 }
