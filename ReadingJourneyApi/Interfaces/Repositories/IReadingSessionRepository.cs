@@ -9,7 +9,7 @@ public interface IReadingSessionRepository : IMongoRepository<ReadingSession>
     Task<List<ReadingSession>> GetSessionsAsync(
         CancellationToken ct,
         Guid userId,
-        Guid? bookId,
+        string? bookId,
         string orderBy,
         bool orderAscending,
         int skip,
@@ -17,14 +17,19 @@ public interface IReadingSessionRepository : IMongoRepository<ReadingSession>
         bool onlyRunning,
         bool onlyPaused
     );
+
     /// <summary>Reads the session only when its ID and owner match.</summary>
     Task<ReadingSession?> GetSessionAsync(CancellationToken ct, Guid userId, Guid sessionId);
+
     /// <summary>Deletes one session with the specified ID and owner.</summary>
     Task DeleteSessionAsync(CancellationToken ct, Guid userId, Guid sessionId);
+
     /// <summary>Deletes sessions of the specified owner and internal library item ID.</summary>
-    Task DeleteAllBookSessionsAsync(CancellationToken ct, Guid userId, Guid bookId);
+    Task DeleteAllBookSessionsAsync(CancellationToken ct, Guid userId, string bookId);
+
     /// <summary>Deletes all reading sessions owned by the specified user.</summary>
     Task DeleteAllUserSessionsAsync(CancellationToken ct, Guid userId);
+
     /// <summary>Updates progress when the owner, session ID and version match. Returns true if the update was applied.</summary>
     Task<bool> UpdateSessionAsync(CancellationToken ct, Guid userId, ReadingSession session);
 }

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using ReadingJourneyApi.DTOs.V1.Library;
+using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.Interfaces.Repositories;
 using ReadingJourneyApi.Mappings;
 using ReadingJourneyApi.Models.MongoDB;
@@ -7,8 +8,6 @@ using ReadingJourneyApi.Utils;
 
 namespace ReadingJourneyApi.Services
 {
-    public enum ReadingSessionUpdateResult { Updated, NotFound, Conflict }
-
     public class ReadingSessionService(IReadingSessionRepository readingSessionsRepo)
     {
         /// <summary>Queries the authenticated user's sessions and maps them to API DTOs.</summary>
@@ -64,7 +63,7 @@ namespace ReadingJourneyApi.Services
         public async Task DeleteAllBookSessionsAsync(
             CancellationToken ct,
             ClaimsPrincipal claims,
-            Guid bookId
+            string bookId
         )
         {
             Guid userId = UserHelper.GetUserId(claims);
@@ -79,7 +78,7 @@ namespace ReadingJourneyApi.Services
         }
 
         /// <summary>Updates the user's session and distinguishes stale versions from IDs that do not belong to the user.</summary>
-        public async Task<ReadingSessionUpdateResult> UpdateSessionAsync(
+        public async Task<EUpdateResult> UpdateSessionAsync(
             CancellationToken ct,
             ClaimsPrincipal claims,
             ReadingSessionDto sessionDto
@@ -89,12 +88,12 @@ namespace ReadingJourneyApi.Services
 
             if (await readingSessionsRepo.UpdateSessionAsync(ct, userId, sessionDto.FromDto()))
             {
-                return ReadingSessionUpdateResult.Updated;
+                return EUpdateResult.Updated;
             }
 
             return await readingSessionsRepo.GetSessionAsync(ct, userId, sessionDto.Id) is null
-                ? ReadingSessionUpdateResult.NotFound
-                : ReadingSessionUpdateResult.Conflict;
+                ? EUpdateResult.NotFound
+                : EUpdateResult.Conflict;
         }
     }
 }

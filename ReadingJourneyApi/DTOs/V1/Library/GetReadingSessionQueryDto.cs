@@ -9,7 +9,7 @@ namespace ReadingJourneyApi.DTOs.V1.Library;
 /// <param name="OnlyRunning">Restricts results to sessions without an end timestamp.</param>
 /// <param name="OnlyPaused">Restricts results to open sessions marked as paused.</param>
 public sealed record GetReadingSessionQueryDto(
-    Guid? BookId = null,
+    string? BookId = null,
     string OrderBy = "sessionStart",
     bool OrderAscending = false,
     int Skip = 0,

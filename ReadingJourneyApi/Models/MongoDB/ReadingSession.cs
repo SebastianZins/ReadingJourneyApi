@@ -4,7 +4,7 @@ namespace ReadingJourneyApi.Models.MongoDB
 {
     public class ReadingSession : MongoEntity
     {
-        public Guid BookId { get; set; } = Guid.Empty;
+        public string BookId { get; set; } = string.Empty;
         public Guid UserId { get; set; } = Guid.Empty;
         public long SessionStart { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         public int SessionStartPage { get; set; } = 0;
@@ -18,7 +18,7 @@ namespace ReadingJourneyApi.Models.MongoDB
             Guid Id,
             long CreatedAt,
             long UpdatedAt,
-            Guid BookId,
+            string BookId,
             Guid UserId,
             long SessionStart,
             int SessionStartPage,

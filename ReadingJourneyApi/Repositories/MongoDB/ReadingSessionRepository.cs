@@ -13,7 +13,7 @@ namespace ReadingJourneyApi.Repositories.MongoDB
         public async Task<List<ReadingSession>> GetSessionsAsync(
             CancellationToken ct,
             Guid userId,
-            Guid? bookId,
+            string? bookId,
             string orderBy,
             bool orderAscending,
             int skip,
@@ -91,7 +91,11 @@ namespace ReadingJourneyApi.Repositories.MongoDB
         }
 
         /// <inheritdoc/>
-        public async Task DeleteAllBookSessionsAsync(CancellationToken ct, Guid userId, Guid bookId)
+        public async Task DeleteAllBookSessionsAsync(
+            CancellationToken ct,
+            Guid userId,
+            string bookId
+        )
         {
             FilterDefinitionBuilder<ReadingSession> filterBuilder =
                 new FilterDefinitionBuilder<ReadingSession>();
@@ -121,8 +125,8 @@ namespace ReadingJourneyApi.Repositories.MongoDB
         )
         {
             long original = session.UpdatedAt;
-            UpdateDefinition<ReadingSession> update = Builders<ReadingSession>.Update
-                .Set(x => x.SessionStart, session.SessionStart)
+            UpdateDefinition<ReadingSession> update = Builders<ReadingSession>
+                .Update.Set(x => x.SessionStart, session.SessionStart)
                 .Set(x => x.SessionStartPage, session.SessionStartPage)
                 .Set(x => x.SessionEnd, session.SessionEnd)
                 .Set(x => x.SessionEndPage, session.SessionEndPage)

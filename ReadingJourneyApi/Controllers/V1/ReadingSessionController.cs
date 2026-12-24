@@ -1,4 +1,5 @@
 using ReadingJourneyApi.DTOs.V1.Library;
+using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.Services;
 
 namespace ReadingJourneyApi.Controllers.V1;
@@ -60,8 +61,8 @@ public sealed class ReadingSessionController(ReadingSessionService readingSessio
     {
         return (await readingSessionService.UpdateSessionAsync(ct, User, session)) switch
         {
-            ReadingSessionUpdateResult.Updated => Ok(),
-            ReadingSessionUpdateResult.Conflict => Conflict(),
+            EUpdateResult.Updated => Ok(),
+            EUpdateResult.Conflict => Conflict(),
             _ => NotFound(),
         };
     }
