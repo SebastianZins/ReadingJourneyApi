@@ -1,6 +1,9 @@
-﻿namespace ReadingJourneyApi.DTOs.V1.BookSearch;
+﻿using ReadingJourneyApi.Enums;
+
+namespace ReadingJourneyApi.DTOs.V1.BookSearch;
 
 public sealed record BookSearchItemDto(
+    // Book Data
     string Id,
     string? Kind,
     string? GoogleId,
@@ -19,5 +22,14 @@ public sealed record BookSearchItemDto(
     string? MaturityRating,
     string? SmallThumbnail,
     string? Thumbnail,
-    string? Language
+    string? Language,
+    // User Data
+    int? ReadPages,
+    long? Started,
+    long? Finished,
+    long? TotalReadingTime,
+    string? Comment,
+    int? Rating,
+    EReadingStatus? Status,
+    bool? IsHidden
 );

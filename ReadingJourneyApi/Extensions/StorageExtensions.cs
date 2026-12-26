@@ -77,8 +77,8 @@ public static class StorageExtensions
             "Check Memgraph__Username, Memgraph__Password and BoltUri."
         );
         services.AddSingleton<IGraphInitializer, MemgraphInitializer>();
-        services.AddSingleton<IObjectLockManager, ObjectLockManager>();
         services.AddSingleton<IGraphExecutor, MemgraphContext>();
+        services.AddSingleton<GraphClient>();
 
         // google books service initialization
         IConfigurationSection googleBooksConfigSection = config.GetSection("GoogleBooksApi");

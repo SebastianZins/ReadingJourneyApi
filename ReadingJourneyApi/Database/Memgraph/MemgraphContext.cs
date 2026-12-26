@@ -1,42 +1,97 @@
 using Neo4j.Driver;
-using ReadingJourneyApi.Helpers;
 using ReadingJourneyApi.Interfaces.Database;
 
 namespace ReadingJourneyApi.Database.Memgraph;
 
-public sealed class MemgraphContext(IDriver driver, IObjectLockManager locks, ILogger<MemgraphContext> logger) : IGraphExecutor
+public sealed class MemgraphContext : IGraphExecutor
 {
-    public async Task<List<T>> Run<T>(GraphCommand command, Func<IRecord, T> map, CancellationToken ct)
+    private const int MaxAttempts = 3;
+    private readonly IDriver driver;
+    private readonly ILogger<MemgraphContext> logger;
+
+    public MemgraphContext(IDriver driver, ILogger<MemgraphContext> logger)
     {
-        using IDisposable lease = await locks.AcquireAsync(command.Keys, command.Write, ct);
-        await using IAsyncSession session = driver.AsyncSession();
-        for (int attempt = 0; ; attempt++)
+        this.driver = driver;
+        this.logger = logger;
+    }
+
+    /// <inheritdoc/>
+    public async Task<List<T>> Run<T>(
+        GraphCommand command,
+        Func<IRecord, T> map,
+        CancellationToken ct
+    )
+    {
+        for (int attempt = 1; ; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            await using IAsyncTransaction tx = await session.BeginTransactionAsync();
-            List<T> rows;
+            bool committing = false;
             try
             {
-                IResultCursor cursor = await tx.RunAsync(command.Text, command.Parameters);
-                rows = await cursor.ToListAsync(map);
-                ct.ThrowIfCancellationRequested();
+                await using IAsyncSession session = driver.AsyncSession();
+                await using IAsyncTransaction transaction = await session.BeginTransactionAsync(
+                    command.Write ? AccessMode.Write : AccessMode.Read
+                );
+
+                List<T> rows;
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    IResultCursor cursor = await transaction.RunAsync(command.Text, command.Parameters);
+                    rows = await cursor.ToListAsync(map);
+                    ct.ThrowIfCancellationRequested();
+                }
+                catch (Exception original)
+                {
+                    try
+                    {
+                        await transaction.RollbackAsync();
+                    }
+                    catch (Exception rollback)
+                    {
+                        throw new AggregateException(original, rollback);
+                    }
+
+                    throw;
+                }
+
+                committing = true;
+                await transaction.CommitAsync();
+                return rows;
             }
-            catch (TransientException ex) when (attempt < 2)
+            catch (Neo4jException ex) when (CanRetry(ex, committing))
             {
-                logger.LogWarning("Memgraph transient failure on attempt {Attempt}\n{StackTrace}", attempt + 1, ErrorLog.Stack(ex));
-                await tx.RollbackAsync();
-                await Task.Delay(TimeSpan.FromMilliseconds(50 * (attempt + 1)), ct);
-                continue;
+                if (attempt == MaxAttempts)
+                    throw new GraphConflictException(ex);
+
+                // Release the transaction and session before backing off.
+                int delay = Random.Shared.Next(25, 51) * (1 << (attempt - 1));
+                logger.LogWarning(
+                    "Memgraph conflict on attempt {Attempt}. Retrying in {Delay} ms.",
+                    attempt,
+                    delay
+                );
+                await Task.Delay(delay, ct);
             }
-            catch (Exception original)
-            {
-                try { await tx.RollbackAsync(); }
-                catch (Exception rollback) { throw new AggregateException(original, rollback); }
-                throw;
-            }
-            // Never retry an ambiguous commit.
-            await tx.CommitAsync();
-            return rows;
         }
     }
+
+    private static bool CanRetry(Neo4jException error, bool committing)
+    {
+        // A transport failure during COMMIT may mean that the write already succeeded.
+        if (!committing && error is TransientException)
+            return true;
+
+        return error.Message.StartsWith(
+                "Cannot resolve conflicting transactions",
+                StringComparison.OrdinalIgnoreCase
+            )
+            || error.Message.StartsWith(
+                "Unable to commit due to serialization error",
+                StringComparison.OrdinalIgnoreCase
+            );
+    }
 }
+
+public sealed class GraphConflictException(Exception cause)
+    : Exception("Memgraph could not complete the transaction after repeated conflicts.", cause);

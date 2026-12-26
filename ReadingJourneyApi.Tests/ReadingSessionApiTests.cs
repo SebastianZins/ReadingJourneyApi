@@ -18,8 +18,8 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
     : IClassFixture<MongoTestFixture>
 {
     private const string Root = "/api/v1/readingSession";
-    private static readonly Guid BookId = Guid.NewGuid();
-    private static readonly Guid OtherBookId = Guid.NewGuid();
+    private const string BookId = "provider-edition";
+    private const string OtherBookId = "other-provider-edition";
     private static readonly Guid OtherUserId = Guid.NewGuid();
     private readonly IMongoDatabase database = mongo.CreateDatabase();
 
@@ -51,6 +51,35 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         Assert.Equal(OwnerId, session.UserId);
         Assert.Equal(BookId, session.BookId);
         Assert.Equal(expectedStart, session.SessionStart);
+    }
+
+    [Fact]
+    public async Task OneBookCanHaveMultipleIndependentSessionsPerReader()
+    {
+        var first = Session(OwnerId, BookId, 100, end: 150);
+        var second = Session(OwnerId, BookId, 200);
+        var foreign = Session(OtherUserId, BookId, 300);
+        var otherBook = Session(OwnerId, OtherBookId, 400);
+        await Collection.InsertManyAsync([first, second, foreign, otherBook]);
+        await using var app = await StartApi(new GraphTestExecutor(), database);
+        using var client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+
+        using var response = await client.PostAsJsonAsync(Root, new GetReadingSessionQueryDto(BookId));
+        response.EnsureSuccessStatusCode();
+        var sessions = await response.Content.ReadFromJsonAsync<List<ReadingSessionDto>>();
+        Assert.NotNull(sessions);
+        Assert.Equal([second.Id, first.Id], sessions.Select(s => s.Id));
+        Assert.All(sessions, session =>
+        {
+            Assert.Equal(OwnerId, session.UserId);
+            Assert.Equal(BookId, session.BookId);
+        });
+
+        using var deleted = await client.DeleteAsync(SessionUrl(first.Id));
+        deleted.EnsureSuccessStatusCode();
+        Assert.Equal(second.ToDto(), await client.GetFromJsonAsync<ReadingSessionDto>(SessionUrl(second.Id)));
+        Assert.Equal(3, await Collection.CountDocumentsAsync(FilterDefinition<ReadingSession>.Empty));
     }
 
     [Fact]
@@ -117,24 +146,24 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         ReadingSession target = Session(OwnerId, BookId, 100);
         ReadingSession otherBook = Session(OwnerId, OtherBookId, 200);
         ReadingSession otherUser = Session(OtherUserId, BookId, 300);
-        await Collection.InsertManyAsync([target, otherBook, otherUser]);
-        const string providerId = "provider-edition";
-        var graph = found ? new GraphTestExecutor(GraphTestExecutor.NodeRow("item", new()
+        ReadingSession earlier = Session(OwnerId, BookId, 50, end: 90);
+        await Collection.InsertManyAsync([earlier, target, otherBook, otherUser]);
+        var graph = found ? new GraphTestExecutor(GraphTestExecutor.LibraryRow(new()
         {
-            ["id"] = BookId.ToString(),
-            ["bookId"] = providerId,
+            ["id"] = Guid.NewGuid().ToString(),
+            ["bookId"] = BookId,
         })) : new GraphTestExecutor();
         await using var app = await StartApi(graph, database);
         using var client = app.GetTestClient();
         await AuthenticateWithXsrf(client);
-        using var response = await client.DeleteAsync($"/api/v1/library/remove?id={providerId}");
+        using var response = await client.DeleteAsync($"/api/v1/library/remove?id={BookId}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(found ? 2 : 1, graph.Commands.Count);
         Assert.Equal(found, graph.Commands.Any(command => command.Write));
-        Assert.All(graph.Commands, command => Assert.Equal(providerId, command.Parameters["p1"]));
+        Assert.All(graph.Commands, command => Assert.Equal(BookId, command.Parameters["bookId"]));
         var remaining = await Collection.Find(x => true).SortBy(x => x.SessionStart).ToListAsync();
-        Guid[] expected = found ? [otherBook.Id, otherUser.Id] : [target.Id, otherBook.Id, otherUser.Id];
+        Guid[] expected = found ? [otherBook.Id, otherUser.Id] : [earlier.Id, target.Id, otherBook.Id, otherUser.Id];
         Assert.Equal(expected, remaining.Select(session => session.Id));
     }
 
@@ -158,7 +187,7 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
 
     private static string SessionUrl(Guid id) => $"{Root}?sessionId={id}";
 
-    private static ReadingSession Session(Guid owner, Guid book, long start, long? end = null, bool paused = false)
+    private static ReadingSession Session(Guid owner, string book, long start, long? end = null, bool paused = false)
     {
         return new ReadingSession { UserId = owner, BookId = book, SessionStart = start, SessionEnd = end, IsPaused = paused };
     }

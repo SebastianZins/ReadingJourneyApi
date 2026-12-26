@@ -1,7 +1,7 @@
 namespace ReadingJourneyApi.DTOs.V1.Library;
 
 /// <summary>Filters and pages the authenticated user's reading sessions.</summary>
-/// <param name="BookId">Optional internal library item ID.</param>
+/// <param name="BookId">Optional provider book ID.</param>
 /// <param name="OrderBy">MongoDB field to sort by.</param>
 /// <param name="OrderAscending">Whether to sort in ascending order.</param>
 /// <param name="Skip">Number of matching sessions to skip.</param>

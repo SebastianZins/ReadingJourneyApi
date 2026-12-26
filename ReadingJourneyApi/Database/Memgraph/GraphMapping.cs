@@ -33,13 +33,29 @@ public static class GraphMapping
         return value switch { Guid id => id.ToString("D"), Enum e => e.ToString(), _ => value };
     }
 
-    public static Dictionary<string, object> Properties<T>(T node) where T : GraphNode
+    public static Dictionary<string, object> Properties<T>(T node) where T : Entity
     {
-        return typeof(T).GetProperties().Where(p => p.CanRead && p.GetValue(node) != null).ToDictionary(p => Field(p.Name), p => Value(p.GetValue(node)!));
+        Dictionary<string, object> properties = [];
+        foreach (var property in typeof(T).GetProperties())
+        {
+            // Read-only metadata such as GraphRelationship.Name belongs to the pattern.
+            if (property.CanRead && property.CanWrite && property.GetValue(node) is { } value)
+                properties.Add(Field(property.Name), Value(value));
+        }
+        return properties;
     }
 
-    public static T Read<T>(IRecord row, string alias) where T : GraphNode
+    public static T Read<T>(this IRecord row, string alias) => ConvertValue<T>(row[alias]);
+
+    internal static T ConvertValue<T>(object? value)
     {
-        return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(row[alias].As<INode>().Properties), Json) ?? throw new InvalidDataException("Missing node");
+        if (value is T typed)
+            return typed;
+        if (value is null)
+            return default(T) is null ? default! : throw new InvalidDataException($"Null for {typeof(T).Name}");
+        if (value is Neo4j.Driver.IEntity entity)
+            value = entity.Properties;
+        return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value), Json)
+            ?? throw new InvalidDataException($"Cannot map result to {typeof(T).Name}");
     }
 }

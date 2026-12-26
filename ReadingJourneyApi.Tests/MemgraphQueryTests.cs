@@ -1,276 +1,177 @@
-using Neo4j.Driver;
 using ReadingJourneyApi.Database.Memgraph;
 using ReadingJourneyApi.Interfaces.Database;
-using ReadingJourneyApi.Models.Base;
 using ReadingJourneyApi.Models.Memgraph.Nodes;
+using ReadingJourneyApi.Models.Memgraph.Relationships;
 using Xunit;
+using static ReadingJourneyApi.Tests.GraphTestExecutor;
 
 namespace ReadingJourneyApi.Tests;
 
-public class MemgraphQueryTests
+public sealed class MemgraphQueryTests
 {
-    private class TestRelationship() : GraphRelationship("Reads_Volume");
-
-    private class InvalidRelationship() : GraphRelationship("invalid relationship");
+    private sealed record Summary(string Title, int? Rating);
 
     [Fact]
-    public void MatchWithoutFiltersUsesLabelWideReadLock()
+    public async Task MapsMultipleColumnsAndBindsValuesAfterReturn()
     {
-        var executor = new GraphTestExecutor();
-        GraphCommand command = new GraphClient(executor).Match<User>("_reader2").Return().Build();
+        var row = Row(new() { ["title"] = "Dune", ["rating"] = 4L });
+        var db = new GraphTestExecutor(row);
+        var userId = Guid.NewGuid();
+        var result = await new GraphClient(db).Cypher
+            .Match("(u:User)-[r:HAS_IN_LIBRARY]->(b:LibraryItem)")
+            .Where("u.id = $userId")
+            .AndWhere("b.title CONTAINS $term")
+            .Return("b.title AS title, r.rating AS rating",
+                record => new Summary(record.Read<string>("title"), record.Read<int?>("rating")))
+            .WithParams(new { userId, term = "D'une" })
+            .OrderBy("rating DESC, title")
+            .Skip(1).Limit(5)
+            .ResultsAsync;
 
-        Assert.Equal("MATCH (_reader2:User) RETURN _reader2", command.Text);
-        Assert.Empty(command.Parameters);
-        Assert.Equal(new GraphKey("User"), Assert.Single(command.Keys));
-        Assert.False(command.Write);
-        Assert.Empty(executor.Commands);
-    }
-
-    [Fact]
-    public void MatchBindsComparisonValuesAndAppliesAscendingOrderAndZeroPage()
-    {
-        var client = new GraphClient(new GraphTestExecutor());
-        long start = 10;
-        long end = 50;
-        const string name = "O'Connor";
-
-        GraphCommand command = client
-            .Match<User>("u")
-            .Where(user => user.CreatedAt >= start)
-            .And(user => user.CreatedAt < end)
-            .And(user => user.UpdatedAt > start)
-            .And(user => user.UpdatedAt <= end)
-            .And(user => user.Name != name)
-            .OrderBy(user => user.CreatedAt)
-            .Skip(0)
-            .Limit(0)
-            .Return("u")
-            .Build();
-
-        Assert.Equal(
-            "MATCH (u:User) WHERE u.createdAt >= $p0 AND u.createdAt < $p1 AND u.updatedAt > $p2 AND u.updatedAt <= $p3 AND u.name <> $p4 RETURN u ORDER BY u.createdAt ASC SKIP 0 LIMIT 0",
-            command.Text
-        );
-        Assert.Equal(5, command.Parameters.Count);
-        Assert.Equal(start, command.Parameters["p0"]);
-        Assert.Equal(end, command.Parameters["p1"]);
-        Assert.Equal(start, command.Parameters["p2"]);
-        Assert.Equal(end, command.Parameters["p3"]);
-        Assert.Equal(name, command.Parameters["p4"]);
-        Assert.Equal(new GraphKey("User"), Assert.Single(command.Keys));
-    }
-
-    [Fact]
-    public void BuildingAndTraversingCaptureIndependentQueryState()
-    {
-        var client = new GraphClient(new GraphTestExecutor());
-        Guid userId = Guid.NewGuid();
-        var source = client.Match<User>("u").Where(user => user.Id == userId);
-        GraphCommand original = source.Build();
-        var target = source.Outgoing<TestRelationship, LibraryItem>("item");
-
-        source.Or(user => user.Name == "another reader");
-        target.Where(item => item.BookId, "provider-id");
-
-        Assert.Equal("MATCH (u:User) WHERE u.id = $p0 RETURN u", original.Text);
-        Assert.Equal(userId.ToString("D"), Assert.Single(original.Parameters).Value);
-        Assert.Equal(new GraphKey("User", userId), Assert.Single(original.Keys));
-        GraphCommand sourceCommand = source.Build();
-        Assert.Equal("another reader", sourceCommand.Parameters["p1"]);
-        Assert.Equal(new GraphKey("User"), Assert.Single(sourceCommand.Keys));
-        GraphCommand targetCommand = target.Build();
-        Assert.Contains("[:Reads_Volume]", targetCommand.Text);
-        Assert.Equal("provider-id", targetCommand.Parameters["p1"]);
-        Assert.Equal(
-            [new GraphKey("User", userId), new GraphKey("LibraryItem")],
-            targetCommand.Keys
-        );
-        Assert.Empty(client.Match<User>("u").Build().Parameters);
-    }
-
-    [Fact]
-    public void RelatedFiltersKeepSourceDisjunctionGroupedAndReserveBothEndpoints()
-    {
-        var client = new GraphClient(new GraphTestExecutor());
-        Guid firstUser = Guid.NewGuid();
-        Guid otherUser = Guid.NewGuid();
-        Guid itemId = Guid.NewGuid();
-
-        GraphCommand command = client
-            .Match<User>("u")
-            .Where(user => user.Id == firstUser)
-            .Or(user => user.Id == otherUser)
-            .Incoming<TestRelationship, LibraryItem>("item")
-            .Where(item => item.Id, itemId)
-            .OrderBy("ID", descending: true)
-            .Skip(2)
-            .Limit(3)
-            .Build();
-
-        Assert.Equal(
-            "MATCH (u:User)<-[:Reads_Volume]-(item:LibraryItem) WHERE (u.id = $p0 OR u.id = $p1) AND item.id = $p2 RETURN item ORDER BY item.id DESC SKIP 2 LIMIT 3",
-            command.Text
-        );
-        Assert.Equal(firstUser.ToString("D"), command.Parameters["p0"]);
-        Assert.Equal(otherUser.ToString("D"), command.Parameters["p1"]);
-        Assert.Equal(itemId.ToString("D"), command.Parameters["p2"]);
-        Assert.Equal([new GraphKey("User"), new GraphKey("LibraryItem", itemId)], command.Keys);
+        Assert.Equal(new Summary("Dune", 4), Assert.Single(result));
+        var command = Assert.Single(db.Commands);
+        Assert.Equal("MATCH (u:User)-[r:HAS_IN_LIBRARY]->(b:LibraryItem) WHERE u.id = $userId "
+            + "AND b.title CONTAINS $term RETURN b.title AS title, r.rating AS rating "
+            + "ORDER BY rating DESC, title SKIP 1 LIMIT 5", command.Text);
+        Assert.Equal(userId.ToString(), command.Parameters["userId"]);
+        Assert.Equal("D'une", command.Parameters["term"]);
         Assert.False(command.Write);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(2)]
-    public void RelatedWhereInBindsEveryIdIncludingAnEmptyList(int count)
+    [Fact]
+    public async Task ProjectsBookAndPersonalDataAsTypedTuple()
     {
-        var client = new GraphClient(new GraphTestExecutor());
-        Guid[] ids = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToArray();
+        var row = LibraryRow(new() { ["bookId"] = "edition" }, new() { ["readPages"] = 42L });
+        var db = new GraphTestExecutor(row);
+        var entry = await new GraphClient(db).Cypher
+            .Match("(u:User)-[rel:HAS_IN_LIBRARY]->(item:LibraryItem)")
+            .Where("u.id = $userId AND item.bookId = $bookId")
+            .With("item, properties(rel) AS userData")
+            .Return((item, userData) => Tuple.Create(item.As<LibraryItem>(), userData.As<HasInLibrary>()))
+            .WithParams(new { userId = Guid.NewGuid(), bookId = "edition" })
+            .SingleAsync();
 
-        GraphCommand command = client
-            .Match<User>("u")
-            .Outgoing<TestRelationship, LibraryItem>("item")
-            .WhereIn(item => item.Id, ids)
-            .OrderBy("createdAt")
-            .Build();
-
-        Assert.EndsWith(
-            "WHERE item.id IN $p0 RETURN item ORDER BY item.createdAt ASC, item.id ASC",
-            command.Text
-        );
-        object values = Assert.Single(command.Parameters).Value;
-        Assert.Equal(
-            ids.Select(id => id.ToString("D")),
-            Assert.IsType<object[]>(values).Cast<string>()
-        );
-        Assert.Equal([new GraphKey("User"), new GraphKey("LibraryItem")], command.Keys);
+        Assert.Equal("edition", entry.Item1.BookId);
+        Assert.Equal(42, entry.Item2.ReadPages);
+        Assert.EndsWith("RETURN item, userData", Assert.Single(db.Commands).Text);
     }
 
     [Fact]
-    public void BuilderRejectsInvalidFiltersAndPropertySelections()
+    public async Task MapsNodeAndOptionalValueIntoTuple()
     {
-        var executor = new GraphTestExecutor();
-        var client = new GraphClient(executor);
-        var source = client.Match<User>("u");
-        var target = source.Outgoing<TestRelationship, LibraryItem>("item");
-
-        Assert.Throws<InvalidOperationException>(() => source.And(u => u.Name == "name"));
-        Assert.Throws<InvalidOperationException>(() => source.Or(u => u.Name == "name"));
-        Assert.Throws<NotSupportedException>(() => source.Where(u => u.Name.Length == 5));
-        Assert.Throws<NotSupportedException>(() => source.Where(u => u.Name == null));
-        Assert.Throws<NotSupportedException>(() => source.OrderBy(u => u.Name.Length));
-        Assert.Throws<ArgumentException>(() => source.Return("other"));
-        Assert.Throws<NotSupportedException>(() => target.Where(item => item.Title.Length, 5));
-        Assert.Throws<ArgumentException>(() => target.OrderBy("authors"));
-        Assert.Throws<ArgumentException>(() => target.OrderBy("unknown"));
-
-        source.Where(u => u.Name == "first");
-        Assert.Throws<InvalidOperationException>(() => source.Where(u => u.Name == "second"));
-        Assert.Equal("first", Assert.Single(source.Build().Parameters).Value);
-        Assert.Empty(executor.Commands);
+        var node = NodeRow("b", new() { ["title"] = "Dune" })["b"];
+        var db = new GraphTestExecutor(Row(new() { ["b"] = node, ["r"] = null }));
+        var result = await new GraphClient(db).Match("(b:LibraryItem)")
+            .OptionalMatch("(u:User)-[r:HAS_IN_LIBRARY]->(b)")
+            .Return("b, r").Select(row => (Book: row.Read<LibraryItem>("b"), Rating: row.Read<int?>("r")))
+            .SingleAsync();
+        Assert.Equal("Dune", result.Book.Title);
+        Assert.Null(result.Rating);
     }
 
     [Fact]
-    public void TraversalRejectsInvalidNamesAndPagingOnSource()
+    public async Task AllowsDifferentProjectionsFromOneQuery()
     {
-        var client = new GraphClient(new GraphTestExecutor());
-        var source = client.Match<User>("u");
-        var target = source.Outgoing<TestRelationship, LibraryItem>("item");
+        var db = new GraphTestExecutor(Row("total", 5L));
+        var source = new GraphClient(db).Match("(b:LibraryItem)").With("count(b) AS total");
+        Assert.Equal(5, await source.Return<int>("total").SingleAsync());
+        Assert.Equal(5L, (await source.Return("total").SingleAsync())["total"]);
+        Assert.Equal("MATCH (b:LibraryItem) WITH count(b) AS total", source.Build().Text);
+    }
 
-        Assert.Throws<ArgumentException>(() => client.Match<User>("1invalid"));
-        Assert.Throws<ArgumentException>(() =>
-            source.Outgoing<TestRelationship, LibraryItem>("invalid alias")
-        );
-        Assert.Throws<ArgumentException>(() =>
-            source.Outgoing<InvalidRelationship, LibraryItem>("item")
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            source.Outgoing<TestRelationship, LibraryItem>("u")
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            client.Match<User>("u").Skip(0).Outgoing<TestRelationship, LibraryItem>("item")
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            client.Match<User>("u").Limit(1).Outgoing<TestRelationship, LibraryItem>("item")
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            client
-                .Match<User>("u")
-                .OrderBy(u => u.Name)
-                .Outgoing<TestRelationship, LibraryItem>("item")
-        );
+    [Fact]
+    public async Task LambdaParametersSelectAliasesAndMapTheResultLocally()
+    {
+        var node = NodeRow("book", new() { ["title"] = "Dune" })["book"];
+        var db = new GraphTestExecutor(Row(new() { ["book"] = node, ["readers"] = 7L }));
+        var result = await new GraphClient(db).Cypher
+            .Match("(u:User)-[:HAS_IN_LIBRARY]->(book:LibraryItem)")
+            .With("book, count(u) AS readers")
+            .Return((book, readers) => new
+            {
+                Title = book.As<LibraryItem>().Title,
+                Count = readers.As<int>(),
+            })
+            .OrderBy("readers DESC")
+            .SingleAsync();
+
+        Assert.Equal("Dune", result.Title);
+        Assert.Equal(7, result.Count);
+        Assert.EndsWith("RETURN book, readers ORDER BY readers DESC", Assert.Single(db.Commands).Text);
+    }
+
+    [Fact]
+    public async Task MapsCypherMapsAndChecksColumnCount()
+    {
+        var db = new GraphTestExecutor(Row("book", new Dictionary<string, object> { ["title"] = "Dune", ["rating"] = 5L }));
+        var query = new GraphClient(db).Match("()-[r]->(b)").Return<Summary>("{title: b.title, rating: r.rating} AS book");
+        Assert.Equal(new Summary("Dune", 5), await query.SingleAsync());
+        var two = new GraphClient(new GraphTestExecutor(Row(new() { ["a"] = 1, ["b"] = 2 })));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => two.Cypher.Return<int>("a,b").SingleAsync());
+    }
+
+    [Fact]
+    public async Task SupportsBulkWritesAndNestedValues()
+    {
+        var db = new GraphTestExecutor();
+        var id = Guid.NewGuid();
+        await new GraphClient(db).Cypher
+            .Unwind("$rows AS row")
+            .Merge("(b:LibraryItem {id: row.id})")
+            .OnCreateSet("b.title = row.title")
+            .OnMatchSet("b.updatedAt = $now")
+            .WithParams(new { rows = new[] { new { id, title = "Dune" } } })
+            .WithParams(new Dictionary<string, object> { ["now"] = 10L })
+            .ExecuteWithoutResultsAsync();
+        var command = Assert.Single(db.Commands);
+        Assert.True(command.Write);
+        var rows = Assert.IsType<object[]>(command.Parameters["rows"]);
+        Assert.Equal(id.ToString(), Assert.IsType<Dictionary<string, object>>(Assert.Single(rows))["id"]);
+        Assert.Equal(10L, command.Parameters["now"]);
+        Assert.DoesNotContain("RETURN", command.Text);
+    }
+
+    [Fact]
+    public void BranchesKeepSeparateParametersAndWriteModes()
+    {
+        var source = new GraphClient(new GraphTestExecutor()).Match("(u:User)").Where("u.id = $id");
+        var first = source.WithParam("id", 1).Set("u.name = $name").WithParam("name", null);
+        var second = source.WithParam("id", 2).Return<User>("u");
+        Assert.True(first.Build().Write);
+        Assert.Null(first.Build().Parameters["name"]);
+        Assert.False(second.Build().Write);
+        Assert.Equal(2, Assert.Single(second.Build().Parameters).Value);
+        Assert.Empty(source.Build().Parameters);
+        Assert.Throws<ArgumentException>(() => first.WithParam("id", 3));
+        Assert.Throws<ArgumentException>(() => source.WithParam("bad name", 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => source.Skip(-1));
         Assert.Throws<ArgumentOutOfRangeException>(() => source.Limit(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => target.Skip(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => target.Limit(-1));
-    }
-
-    [Theory]
-    [InlineData(false, 0)]
-    [InlineData(false, 1)]
-    [InlineData(false, 2)]
-    [InlineData(true, 0)]
-    [InlineData(true, 1)]
-    [InlineData(true, 2)]
-    public async Task SingleOrDefaultHandlesEmptySingleAndDuplicateResults(bool related, int count)
-    {
-        Guid id = Guid.NewGuid();
-        string alias = related ? "target" : "u";
-        IRecord row = GraphTestExecutor.NodeRow(
-            alias,
-            new()
-            {
-                ["id"] = id.ToString("D"),
-                ["name"] = "Test reader",
-                ["mail"] = "reader@example.test",
-                ["createdAt"] = 100L,
-                ["updatedAt"] = 200L,
-            }
-        );
-        var executor = new GraphTestExecutor(Enumerable.Repeat(row, count).ToArray());
-        var source = new GraphClient(executor).Match<User>("u");
-        Func<CancellationToken, Task<User?>> read = related
-            ? source.Outgoing<TestRelationship, User>("target").SingleOrDefaultAsync
-            : source.SingleOrDefaultAsync;
-        using var cancellation = new CancellationTokenSource();
-
-        if (count == 2)
-        {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => read(cancellation.Token));
-        }
-        else
-        {
-            User? result = await read(cancellation.Token);
-            if (count == 0)
-            {
-                Assert.Null(result);
-            }
-            else
-            {
-                Assert.NotNull(result);
-                Assert.Equal(id, result.Id);
-                Assert.Equal("Test reader", result.Name);
-                Assert.Equal("reader@example.test", result.Mail);
-                Assert.Equal(100L, result.CreatedAt);
-                Assert.Equal(200L, result.UpdatedAt);
-            }
-        }
-
-        Assert.EndsWith($"RETURN {alias} LIMIT 2", Assert.Single(executor.Commands).Text);
-        Assert.Equal(cancellation.Token, executor.LastToken);
     }
 
     [Fact]
-    public async Task SingleOrDefaultKeepsAnExplicitLowerLimit()
+    public async Task ArbitraryTextAndProceduresCanUseTheSameMapper()
     {
-        var executor = new GraphTestExecutor();
-        var source = new GraphClient(executor).Match<User>("u");
+        var db = new GraphTestExecutor(Row("answer", 42L));
+        var client = new GraphClient(db);
+        var query = client.Raw("RETURN $value AS answer", write: false)
+            .WithParam("value", 42).Select(row => row.Read<long>("answer"));
+        Assert.Equal(42L, await query.SingleAsync());
+        Assert.False(Assert.Single(db.Commands).Write);
+        Assert.True(client.Raw("CREATE (:Example)").Build().Write);
+        var call = client.Cypher.Call("example.run()", write: false).Yield("answer")
+            .Raw("WITH DISTINCT answer", write: false).Return<int>("answer");
+        Assert.Equal("CALL example.run() YIELD answer WITH DISTINCT answer RETURN answer", call.Build().Text);
+        Assert.Equal(42, await call.SingleAsync());
+    }
 
-        Assert.Null(
-            await source.Outgoing<TestRelationship, User>("target").Limit(1).SingleOrDefaultAsync()
-        );
-        Assert.Null(await source.Limit(0).SingleOrDefaultAsync());
-
-        Assert.EndsWith("RETURN target LIMIT 1", executor.Commands[0].Text);
-        Assert.EndsWith("RETURN u LIMIT 0", executor.Commands[1].Text);
+    [Fact]
+    public async Task EmptyDuplicateAndCancelledQueries()
+    {
+        var row = NodeRow("b", new());
+        var empty = new GraphClient(new GraphTestExecutor()).Match("(b)").Return<LibraryItem>("b");
+        Assert.Null(await empty.SingleOrDefaultAsync());
+        var duplicate = new GraphClient(new GraphTestExecutor(row, row)).Match("(b)").Return<LibraryItem>("b");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => duplicate.SingleOrDefaultAsync());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => empty.ToListAsync(new CancellationToken(true)));
     }
 }

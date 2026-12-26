@@ -24,7 +24,7 @@ public interface IReadingSessionRepository : IMongoRepository<ReadingSession>
     /// <summary>Deletes one session with the specified ID and owner.</summary>
     Task DeleteSessionAsync(CancellationToken ct, Guid userId, Guid sessionId);
 
-    /// <summary>Deletes sessions of the specified owner and internal library item ID.</summary>
+    /// <summary>Deletes sessions of the specified owner and provider book ID.</summary>
     Task DeleteAllBookSessionsAsync(CancellationToken ct, Guid userId, string bookId);
 
     /// <summary>Deletes all reading sessions owned by the specified user.</summary>

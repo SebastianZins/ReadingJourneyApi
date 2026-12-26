@@ -1,37 +1,35 @@
 using ReadingJourneyApi.Models.Memgraph.Nodes;
+using ReadingJourneyApi.Models.Memgraph.Relationships;
 
 namespace ReadingJourneyApi.Interfaces.Repositories;
 
 public interface ILibraryRepository
 {
-    /// <summary>Lists all entries owned by the user, with optional text search and paging.</summary>
-    Task<List<LibraryItem>> GetLibraryItemsAsync(
+    /// <summary>Lists all entries owned by the user, ordered by the date added, with optional IDs, search and paging.</summary>
+    Task<List<Tuple<LibraryItem, HasInLibrary>>> GetLibraryItemsAsync(
         CancellationToken ct,
         Guid userId,
+        List<string>? ids = null,
         bool orderAscending = true,
-        string orderBy = "createdAt",
-        int skip = 0,
-        int limit = 20,
-        string? search = null
-    );
-
-    /// <summary>Lists the user's entries by provider book ID, with optional text search and paging.</summary>
-    Task<List<LibraryItem>> GetLibraryItemsByIdsAsync(
-        CancellationToken ct,
-        List<string> ids,
-        Guid userId,
-        bool orderAscending = true,
-        string orderBy = "createdAt",
         int skip = 0,
         int limit = 20,
         string? search = null
     );
 
     /// <summary>Finds the user's entry by provider book ID or returns null.</summary>
-    Task<LibraryItem?> GetLibraryItemAsync(string id, Guid userId, CancellationToken ct);
+    Task<Tuple<LibraryItem, HasInLibrary>?> GetLibraryItemAsync(
+        string id,
+        Guid userId,
+        CancellationToken ct
+    );
 
     /// <summary>Creates or replaces the entry and its ownership relationship in one graph transaction.</summary>
-    Task AddToLibraryAsync(LibraryItem item, Guid userId, CancellationToken ct);
+    Task AddToLibraryAsync(
+        LibraryItem item,
+        HasInLibrary userData,
+        Guid userId,
+        CancellationToken ct
+    );
 
     /// <summary>Permanently deletes the user's entries matching this provider book ID.</summary>
     Task RemoveFromLibraryAsync(string id, Guid userId, CancellationToken ct);
@@ -50,4 +48,18 @@ public interface ILibraryRepository
 
     /// <summary>Sets a rating from 1 through 5, or clears it when given null.</summary>
     Task UpdateRatingAsync(string id, Guid userId, int? rating, CancellationToken ct);
+
+    /// <summary>
+    /// Loads reading data of specified book for a user
+    /// </summary>
+    Task<HasInLibrary?> GetUserDataByBookIdAsync(string id, Guid userId, CancellationToken ct);
+
+    /// <summary>
+    /// Loads reading data of specified books for a user
+    /// </summary>
+    Task<List<Tuple<string, HasInLibrary>>> GetUserDataByBookIdsAsync(
+        List<string> ids,
+        Guid userId,
+        CancellationToken ct
+    );
 }

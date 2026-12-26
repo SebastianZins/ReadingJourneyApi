@@ -1,9 +1,10 @@
-﻿using ReadingJourneyApi.Models.Base;
+using ReadingJourneyApi.Models.Base;
 
 namespace ReadingJourneyApi.Models.MongoDB
 {
     public class ReadingSession : MongoEntity
     {
+        /// <summary>References LibraryItem.BookId. A reader can have many sessions for the same book.</summary>
         public string BookId { get; set; } = string.Empty;
         public Guid UserId { get; set; } = Guid.Empty;
         public long SessionStart { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

@@ -25,10 +25,17 @@ internal class GraphTestExecutor(params IRecord[] rows) : IGraphExecutor
         return new TestRecord(new() { [column] = value });
     }
 
+    public static IRecord Row(Dictionary<string, object?> values) => new TestRecord(values);
+
     /// <summary>Creates a record containing a node with Bolt-style graph property values.</summary>
     public static IRecord NodeRow(string alias, Dictionary<string, object> properties)
     {
         return Row(alias, new TestNode(properties));
+    }
+
+    public static IRecord LibraryRow(Dictionary<string, object> book, Dictionary<string, object>? data = null)
+    {
+        return Row(new() { ["item"] = new TestNode(book), ["userData"] = data ?? [] });
     }
 
     private class TestRecord(Dictionary<string, object?> values) : IRecord

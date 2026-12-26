@@ -1,13 +1,15 @@
-using ReadingJourneyApi.Models.Google;
 using ReadingJourneyApi.DTOs.V1.BookSearch;
+using ReadingJourneyApi.Models.Google;
+using ReadingJourneyApi.Models.Memgraph.Relationships;
 
 namespace ReadingJourneyApi.Mappings;
 
 public static class GoogleResultItemMapping
 {
-    public static BookSearchItemDto ToDto(this GoogleResultItem item)
+    public static BookSearchItemDto ToDto(this GoogleResultItem item, HasInLibrary? userData)
     {
         return new(
+            // Book Data
             "G::" + item.id,
             item.kind,
             item.id,
@@ -26,7 +28,16 @@ public static class GoogleResultItemMapping
             item.volumeInfo.maturityRating,
             item.volumeInfo.imageLinks?.smallThumbnail,
             item.volumeInfo.imageLinks?.thumbnail,
-            item.volumeInfo.language
+            item.volumeInfo.language,
+            // User Data
+            userData?.ReadPages,
+            userData?.Started,
+            userData?.Finished,
+            userData?.TotalReadingTime,
+            userData?.Comment,
+            userData?.Rating,
+            userData?.Status,
+            userData?.IsHidden
         );
     }
 }

@@ -20,7 +20,13 @@ public abstract class MemgraphRepository<T>(IGraphExecutor db, TimeProvider cloc
     /// <summary>Reads a graph node by its internal ID.</summary>
     public async Task<T?> ById(Guid id, CancellationToken ct)
     {
-        return await Client.Match<T>("n").Where(n => n.Id == id).Return().SingleOrDefaultAsync(ct);
+        return await Client
+            .Cypher.Match($"(n:{Label})")
+            .Where("n.id = $id")
+            .Return<T>("n")
+            .WithParams(new { id })
+            .Limit(2)
+            .SingleOrDefaultAsync(ct);
     }
 
     private async Task<bool> Write(
@@ -31,7 +37,7 @@ public abstract class MemgraphRepository<T>(IGraphExecutor db, TimeProvider cloc
     )
     {
         args["id"] = Value(id);
-        return (await db.Run(new(query, args, [new(Label, id)], true), _ => true, ct)).Count > 0;
+        return (await db.Run(new(query, args, true), _ => true, ct)).Count > 0;
     }
 
     public async Task Create(T node, CancellationToken ct)
@@ -79,7 +85,6 @@ public abstract class MemgraphRepository<T>(IGraphExecutor db, TimeProvider cloc
                 + "WITH n, coalesce(n.createdAt, $now) AS createdAt "
                 + "SET n = $props SET n.createdAt = createdAt RETURN createdAt",
             new() { ["sourceId"] = Value(sourceId), ["id"] = Value(node.Id), ["now"] = now, ["props"] = properties },
-            [new(source, sourceId), new(Label, node.Id)],
             true
         );
 
@@ -125,7 +130,6 @@ public abstract class MemgraphRepository<T>(IGraphExecutor db, TimeProvider cloc
                             { "to", Value(to) },
                             { "now", clock.At() },
                         },
-                        [new(Label, from), new(target, to)],
                         true
                     ),
                     _ => true,

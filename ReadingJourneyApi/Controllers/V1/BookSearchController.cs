@@ -18,7 +18,7 @@ public sealed class BookSearchController(GoogleBooksService googleBooksService) 
     )
     {
         BookSearchQuery query = request.FromDto();
-        BookSearchResultDto results = await googleBooksService.SearchBooksAsync(query, ct);
+        BookSearchResultDto results = await googleBooksService.SearchBooksAsync(User, query, ct);
         return Ok(results);
     }
 
@@ -39,7 +39,11 @@ public sealed class BookSearchController(GoogleBooksService googleBooksService) 
             return Ok(null);
         }
 
-        BookSearchItemDto? result = await googleBooksService.GetBookDetailsByIdAsync(volumeId, ct);
+        BookSearchItemDto? result = await googleBooksService.GetBookDetailsByIdAsync(
+            volumeId,
+            ct,
+            User
+        );
         return Ok(result);
     }
 }

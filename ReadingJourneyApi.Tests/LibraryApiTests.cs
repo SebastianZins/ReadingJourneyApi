@@ -25,12 +25,18 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
     [InlineData("books/bookId", true)]
     public async Task ListRoutesBindFiltersAndReturnMappedBooks(string route, bool filterByBookId)
     {
-        var graph = new GraphTestExecutor(GraphTestExecutor.NodeRow("item", new()
+        var graph = new GraphTestExecutor(GraphTestExecutor.LibraryRow(new()
         {
             ["id"] = ItemId.ToString(),
             ["bookId"] = BookId,
             ["title"] = "Dune",
             ["authors"] = new[] { "Frank Herbert" },
+            ["createdAt"] = 100L,
+        }, new()
+        {
+            ["createdAt"] = 200L,
+            ["updatedAt"] = 300L,
+            ["isHidden"] = true,
             ["readPages"] = 42L,
             ["status"] = "PAUSED",
         }));
@@ -42,7 +48,6 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
         {
             ids = filterByBookId ? new[] { BookId } : null,
             orderAscending = false,
-            orderBy = "title",
             skip = 4,
             limit = 3,
             search = " Dune ",
@@ -55,27 +60,30 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
         Assert.Equal("Dune", book.Title);
         Assert.NotNull(book.Authors);
         Assert.Equal("Frank Herbert", Assert.Single(book.Authors));
+        Assert.True(book.IsHidden);
+        Assert.Equal(200L, book.CreatedAt);
+        Assert.Equal(300L, book.UpdatedAt);
         Assert.Equal(42, book.ReadPages);
         Assert.Equal(EReadingStatus.PAUSED, book.Status);
 
         GraphCommand query = Assert.Single(graph.Commands);
-        Assert.Equal(OwnerId.ToString(), query.Parameters["p0"]);
-        Assert.Contains("u.id = $p0", query.Text);
-        Assert.EndsWith("ORDER BY item.title DESC, item.id ASC SKIP 4 LIMIT 3", query.Text);
+        Assert.Equal(OwnerId.ToString(), query.Parameters["userId"]);
+        Assert.Contains("u.id = $userId", query.Text);
+        Assert.EndsWith("ORDER BY rel.createdAt DESC, item.bookId ASC SKIP 4 LIMIT 3", query.Text);
         if (!filterByBookId)
         {
             Assert.DoesNotContain("item.id IN", query.Text);
             Assert.DoesNotContain("item.bookId IN", query.Text);
-            Assert.Equal("Dune", query.Parameters["p1"]);
+            Assert.Equal("Dune", query.Parameters["search"]);
         }
         else
         {
-            Assert.Contains("item.bookId IN $p1", query.Text);
+            Assert.Contains("item.bookId IN $ids", query.Text);
             Assert.Equal(
                 BookId,
-                Assert.Single(Assert.IsType<object[]>(query.Parameters["p1"]))
+                Assert.Single(Assert.IsType<string[]>(query.Parameters["ids"]))
             );
-            Assert.Equal("Dune", query.Parameters["p2"]);
+            Assert.Equal("Dune", query.Parameters["search"]);
         }
     }
 
@@ -93,7 +101,7 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Empty((await response.Content.ReadFromJsonAsync<List<LibraryItemDto>>())!);
-        Assert.Empty(Assert.IsType<object[]>(Assert.Single(graph.Commands).Parameters["p1"]));
+        Assert.Empty(Assert.IsType<string[]>(Assert.Single(graph.Commands).Parameters["ids"]));
     }
 
     [Theory]
@@ -101,12 +109,12 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
     [InlineData(false)]
     public async Task GetsAnOwnedBookByProviderIdOrReturnsNoContent(bool exists)
     {
-        var graph = exists ? new GraphTestExecutor(GraphTestExecutor.NodeRow("item", new()
+        var graph = exists ? new GraphTestExecutor(GraphTestExecutor.LibraryRow(new()
         {
             ["id"] = ItemId.ToString(),
             ["bookId"] = BookId,
             ["title"] = "Dune",
-        })) : new GraphTestExecutor();
+        }, new() { ["comment"] = "Personal", ["rating"] = 5L })) : new GraphTestExecutor();
         await using WebApplication app = await StartApi(graph, database);
         using HttpClient client = app.GetTestClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestScheme);
@@ -118,12 +126,14 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
             var book = await response.Content.ReadFromJsonAsync<LibraryItemDto>();
             Assert.NotNull(book);
             Assert.Equal(ItemId, book.Id);
+            Assert.Equal("Personal", book.Comment);
+            Assert.Equal(5, book.Rating);
             Assert.Equal(BookId, book.BookId);
         }
         GraphCommand query = Assert.Single(graph.Commands);
-        Assert.Contains("item.bookId = $p1", query.Text);
-        Assert.Equal(OwnerId.ToString(), query.Parameters["p0"]);
-        Assert.Equal(BookId, query.Parameters["p1"]);
+        Assert.Contains("item.bookId = $bookId", query.Text);
+        Assert.Equal(OwnerId.ToString(), query.Parameters["userId"]);
+        Assert.Equal(BookId, query.Parameters["bookId"]);
     }
 
     [Fact]
@@ -164,15 +174,47 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         GraphCommand command = Assert.Single(graph.Commands);
         Assert.True(command.Write);
-        Assert.Equal(OwnerId.ToString(), command.Parameters["sourceId"]);
-        Assert.NotEqual(Guid.Empty, Guid.Parse(Assert.IsType<string>(command.Parameters["id"])));
-        var properties = Assert.IsType<Dictionary<string, object>>(command.Parameters["props"]);
-        Assert.Equal(BookId, properties["bookId"]);
+        Assert.Equal(OwnerId.ToString(), command.Parameters["userId"]);
+        var metadata = Assert.IsType<Dictionary<string, object>>(command.Parameters["book"]);
+        Assert.NotEqual(Guid.Empty, Guid.Parse(Assert.IsType<string>(metadata["id"])));
+        Assert.Equal(BookId, metadata["bookId"]);
+        Assert.DoesNotContain("status", metadata.Keys);
+        var properties = Assert.IsType<Dictionary<string, object>>(command.Parameters["data"]);
         Assert.Equal(0, properties["readPages"]);
         Assert.Equal(false, properties["isHidden"]);
         Assert.Equal(expectedStatus.ToString(), properties["status"]);
-        Assert.Empty(Assert.IsType<List<string>>(properties["authors"]));
+        Assert.Empty(Assert.IsType<List<string>>(metadata["authors"]));
         Assert.Equal(expectedStatus == EReadingStatus.READING, properties.ContainsKey("started"));
+    }
+
+    [Fact]
+    public async Task PutKeepsExplicitReadingDatesAndWritesPersonalFieldsOnlyOnTheEdge()
+    {
+        var graph = new GraphTestExecutor(GraphTestExecutor.Row("createdAt", 123L));
+        await using WebApplication app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+
+        using var response = await client.PutAsJsonAsync(Root + "book", new
+        {
+            bookId = BookId, title = "Dune", totalPages = 300,
+            isHidden = true, readPages = 50, started = 100L, finished = 300L,
+            totalReadingTime = 200L, comment = "Personal", rating = 5, status = EReadingStatus.PAUSED,
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var command = Assert.Single(graph.Commands);
+        var data = Assert.IsType<Dictionary<string, object>>(command.Parameters["data"]);
+        var book = Assert.IsType<Dictionary<string, object>>(command.Parameters["book"]);
+        Assert.Equal(100L, data["started"]);
+        Assert.Equal(300L, data["finished"]);
+        Assert.Equal(200L, data["totalReadingTime"]);
+        Assert.Equal(50, data["readPages"]);
+        Assert.Equal(true, data["isHidden"]);
+        Assert.Equal("Personal", data["comment"]);
+        Assert.Equal(5, data["rating"]);
+        Assert.Equal("PAUSED", data["status"]);
+        Assert.Equal(["updatedAt"], data.Keys.Intersect(book.Keys));
     }
 
     [Theory]
@@ -198,9 +240,9 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         GraphCommand command = Assert.Single(graph.Commands);
         Assert.True(command.Write);
-        Assert.Contains($"WHERE (u.id = $p0) AND item.bookId = $p1 SET item.{property} = $p2", command.Text);
-        Assert.Equal(OwnerId.ToString(), command.Parameters["p0"]);
-        Assert.Equal(BookId, command.Parameters["p1"]);
-        Assert.Equal(expectedValue, command.Parameters["p2"]);
+        Assert.Contains($"WHERE u.id = $userId AND item.bookId = $bookId SET rel.{property} = $value", command.Text);
+        Assert.Equal(OwnerId.ToString(), command.Parameters["userId"]);
+        Assert.Equal(BookId, command.Parameters["bookId"]);
+        Assert.Equal(expectedValue, command.Parameters["value"]);
     }
 }
