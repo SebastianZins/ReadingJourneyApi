@@ -11,6 +11,7 @@ namespace ReadingJourneyApi.Services;
 
 public sealed class UserService(
     IUserRepository users,
+    IUserSettingsRepository settings,
     ICredentialRepository credentials,
     IMfaConfigRepository configs,
     CredentialService passwords,
@@ -66,6 +67,31 @@ public sealed class UserService(
         return node?.ToDto(await configs.ByUser(id, ct) != null);
     }
 
+    public async Task<UserSettingsDto> Settings(Guid userId, CancellationToken ct)
+    {
+        UserSettings data = await settings.Get(userId, ct);
+        return new(data.BookView, data.Theme);
+    }
+
+    public async Task<bool> UpdateSettings(
+        Guid userId,
+        UpdateUserSettingsDto changes,
+        CancellationToken ct
+    )
+    {
+        if (
+            (changes.BookView == null && changes.Theme == null)
+            || (changes.BookView is { } view && !Enum.IsDefined(view))
+            || (changes.Theme is { } theme && !Enum.IsDefined(theme))
+        )
+        {
+            return false;
+        }
+
+        await settings.Update(userId, changes, ct);
+        return true;
+    }
+
     public async Task Create(
         string name,
         string mail,
@@ -89,6 +115,7 @@ public sealed class UserService(
         try
         {
             config = await mfa.Setup(node.Id, secret, ct);
+            await settings.Create(node.Id, ct);
             await users.Create(node, ct);
         }
         catch
@@ -99,6 +126,7 @@ public sealed class UserService(
                 await credentials.DeleteAsync(credential.Id, CancellationToken.None);
             }
 
+            await settings.Delete(node.Id, CancellationToken.None);
             if (config != null)
             {
                 await configs.DeleteAsync(config.Id, CancellationToken.None);
