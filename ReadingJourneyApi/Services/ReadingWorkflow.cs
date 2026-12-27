@@ -1,3 +1,6 @@
+using ReadingJourneyApi.DTOs.V1.BookData;
+using ReadingJourneyApi.Mappings;
+using ReadingJourneyApi.Models.Memgraph.Nodes;
 using ReadingJourneyApi.Database.Memgraph;
 using ReadingJourneyApi.Database.MongoDB;
 using ReadingJourneyApi.DTOs.V1.Library;
@@ -12,6 +15,7 @@ namespace ReadingJourneyApi.Services;
 public sealed class ReadingWorkflow(
     MongoContext db,
     ILibraryRepository library,
+    IReadingSessionRepository sessionRepository,
     IGraphExecutor graph,
     TimeProvider clock
 )
@@ -34,6 +38,55 @@ public sealed class ReadingWorkflow(
         {
             gate.Release();
         }
+    }
+
+    public async Task<ReadingHomeDto> HomeAsync(Guid user, CancellationToken ct)
+    {
+        ReadingSession? session = await sessions
+            .Find(x => x.UserId == user && x.SessionEnd == null)
+            .FirstOrDefaultAsync(ct)
+            ?? await sessions
+                .Find(x => x.UserId == user)
+                .SortByDescending(x => x.SessionStart)
+                .FirstOrDefaultAsync(ct);
+        if (session == null)
+            return new(null, null, []);
+
+        List<Tuple<LibraryItem, HasInLibrary>> entries = await library.GetLibraryItemsAsync(
+            ct,
+            user,
+            orderBy: null,
+            status: EReadingStatus.READING
+        );
+        Dictionary<string, long> activity = await sessionRepository.LastReadByBookAsync(user, ct);
+        List<BookLibraryDataDto> books = entries
+            .Where(x => !x.Item2.IsHidden && x.Item2.Status == EReadingStatus.READING)
+            .Where(x => activity.ContainsKey(x.Item1.BookId))
+            .OrderByDescending(x => x.Item1.BookId == session.BookId && session.SessionEnd == null)
+            .ThenByDescending(x => activity[x.Item1.BookId])
+            .ThenBy(x => x.Item1.BookId, StringComparer.Ordinal)
+            .Take(3)
+            .Select(x => x.Item1.ToDto(x.Item2))
+            .ToList();
+
+        BookLibraryDataDto? book = books.Find(x => x.Id == session.BookId);
+        if (book == null)
+        {
+            // A hidden book still needs a stop button while its timer is running.
+            Tuple<LibraryItem, HasInLibrary>? entry = entries.Find(x => x.Item1.BookId == session.BookId)
+                ?? await library.GetLibraryItemAsync(session.BookId, user, ct);
+            if (entry != null && (!entry.Item2.IsHidden || session.SessionEnd == null))
+                book = entry.Item1.ToDto(entry.Item2);
+        }
+        if (book == null && books.Count > 0)
+        {
+            book = books[0];
+            session = await sessions
+                .Find(x => x.UserId == user && x.BookId == book.Id)
+                .SortByDescending(x => x.SessionStart)
+                .FirstOrDefaultAsync(ct);
+        }
+        return new(book == null ? null : session?.ToDto(), book, books);
     }
 
     public async Task<object> SummaryAsync(Guid user, string? bookId, CancellationToken ct)

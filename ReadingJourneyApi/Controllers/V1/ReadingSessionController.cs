@@ -14,6 +14,11 @@ public sealed class ReadingSessionController(
     ReadingWorkflow workflow
 ) : ControllerBase
 {
+    /// <summary>Returns the current or most recent session and up to three books in progress.</summary>
+    [HttpGet("home")]
+    public async Task<ActionResult<ReadingHomeDto>> Home(CancellationToken ct) =>
+        Ok(await workflow.HomeAsync(UserHelper.GetUserId(User), ct));
+
     [HttpGet("summary")]
     public async Task<IActionResult> Summary([FromQuery] string? bookId, CancellationToken ct) =>
         Ok(await workflow.SummaryAsync(UserHelper.GetUserId(User), bookId, ct));

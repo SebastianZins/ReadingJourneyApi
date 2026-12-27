@@ -282,6 +282,58 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         Assert.Equal(1, await Collection.CountDocumentsAsync(x => x.UserId == OtherUserId));
     }
 
+    [Theory]
+    [InlineData(true, "d,c,b")]
+    [InlineData(false, "c,b,a")]
+    public async Task HomeRanksThreeVisibleReadingBooksAndSelectsCurrentOrLastSession(
+        bool active,
+        string expected
+    )
+    {
+        var graph = new GraphTestExecutor(
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "a" }, new() { ["status"] = "READING" }),
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "b" }, new() { ["status"] = "READING" }),
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "c" }, new() { ["status"] = "READING" }),
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "d" }, new() { ["status"] = "READING" }),
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "hidden" }, new() { ["status"] = "READING", ["isHidden"] = true }),
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "unused" }, new() { ["status"] = "READING" })
+        );
+        await Collection.InsertManyAsync([
+            Session(OwnerId, "a", 100, 110),
+            Session(OwnerId, "b", 200, 220),
+            Session(OwnerId, "b", 230, 240),
+            Session(OwnerId, "hidden", 250, 260),
+            Session(OwnerId, "c", 300, 330),
+            Session(OwnerId, "d", active ? 400 : 10, active ? null : 30),
+            Session(OtherUserId, "unused", 500)
+        ]);
+        await using var app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+        ReadingHomeDto? home = await client.GetFromJsonAsync<ReadingHomeDto>(Root + "/home");
+        Assert.NotNull(home);
+        Assert.Equal(expected.Split(','), home.Books.Select(x => x.Id));
+        Assert.Equal(home.Books.First().Id, home.SessionBook!.Id);
+        Assert.Equal(home.SessionBook.Id, home.Session!.BookId);
+        Assert.Equal(active, home.Session.SessionEnd == null);
+        Assert.Equal("READING", Assert.Single(graph.Commands).Parameters["status"]);
+    }
+
+    [Fact]
+    public async Task HomeWithoutOwnActivityIsEmpty()
+    {
+        await Collection.InsertOneAsync(Session(OtherUserId, BookId, 100));
+        var graph = new GraphTestExecutor();
+        await using var app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+        ReadingHomeDto? home = await client.GetFromJsonAsync<ReadingHomeDto>(Root + "/home");
+        Assert.NotNull(home);
+        Assert.Null(home.Session);
+        Assert.Empty(home.Books);
+        Assert.Empty(graph.Commands);
+    }
+
     private IMongoCollection<ReadingSession> Collection => new MongoContext(database).Collection<ReadingSession>("readingSessions");
 
     private static string SessionUrl(Guid id) => $"{Root}?sessionId={id}";
