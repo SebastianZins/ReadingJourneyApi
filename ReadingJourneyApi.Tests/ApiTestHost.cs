@@ -26,7 +26,11 @@ internal static class ApiTestHost
     internal const string TestScheme = "LibraryTest";
     internal static readonly Guid OwnerId = Guid.NewGuid();
 
-    internal static async Task<WebApplication> StartApi(GraphTestExecutor graph, IMongoDatabase database)
+    internal static async Task<WebApplication> StartApi(
+        GraphTestExecutor graph,
+        IMongoDatabase database,
+        Action<IServiceCollection>? configureServices = null
+    )
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -45,6 +49,7 @@ internal static class ApiTestHost
         );
         builder.Services.AddAuthentication(TestScheme)
             .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(TestScheme, _ => { });
+        configureServices?.Invoke(builder.Services);
         var app = builder.Build();
         app.UseSecurity(local: true);
         app.MapControllers();

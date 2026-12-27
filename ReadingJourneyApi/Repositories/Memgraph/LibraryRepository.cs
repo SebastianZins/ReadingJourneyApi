@@ -1,5 +1,6 @@
 using Neo4j.Driver;
 using ReadingJourneyApi.Database.Memgraph;
+using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.Interfaces.Database;
 using ReadingJourneyApi.Interfaces.Repositories;
 using ReadingJourneyApi.Models.Memgraph.Nodes;
@@ -20,15 +21,29 @@ public sealed class LibraryRepository : ILibraryRepository
         client = new(db);
     }
 
+    private static readonly Dictionary<string, string> SortingOptionsMap = new()
+    {
+        ["title"] = "item.title",
+        ["createdAt"] = "rel.createdAt",
+        ["updatedAt"] = "rel.updatedAt",
+    };
+
     /// <inheritdoc/>
     public async Task<List<Entry>> GetLibraryItemsAsync(
         CancellationToken ct,
         Guid userId,
-        List<string>? ids = null,
-        bool orderAscending = true,
-        int skip = 0,
-        int limit = 20,
-        string? search = null
+        string orderBy,
+        bool orderAscending,
+        List<string>? ids,
+        string? search,
+        string? language,
+        string? title,
+        string? author,
+        string? publisher,
+        string? subject,
+        string? isbn,
+        string? issn,
+        EReadingStatus? status
     )
     {
         CypherQuery<IRecord> query = client
@@ -47,18 +62,62 @@ public sealed class LibraryRepository : ILibraryRepository
                 )
                 .WithParam("search", search.Trim());
         }
+        if (!string.IsNullOrWhiteSpace(language))
+        {
+            query = query
+                .AndWhere("toLower(coalesce(item.language, '')) CONTAINS toLower($language)")
+                .WithParam("language", language.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            query = query
+                .AndWhere("toLower(coalesce(item.title, '')) CONTAINS toLower($title)")
+                .WithParam("title", title.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(author))
+        {
+            query = query
+                .AndWhere("any(entry IN coalesce(item.authors, []) WHERE toLower(entry) CONTAINS toLower($author))")
+                .WithParam("author", author.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(publisher))
+        {
+            query = query
+                .AndWhere("toLower(coalesce(item.publisher, '')) CONTAINS toLower($publisher)")
+                .WithParam("publisher", publisher.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(subject))
+        {
+            query = query
+                .AndWhere("any(entry IN coalesce(item.categories, []) WHERE toLower(entry) CONTAINS toLower($subject))")
+                .WithParam("subject", subject.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(isbn))
+        {
+            query = query
+                .AndWhere("(item.isbn10 = $isbn OR item.isbn13 = $isbn)")
+                .WithParam("isbn", isbn.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(issn))
+        {
+            query = query
+                .AndWhere("toLower(coalesce(item.issn, '')) CONTAINS toLower($issn)")
+                .WithParam("issn", issn.Trim());
+        }
+        if (status != null)
+        {
+            query = query
+                .AndWhere("rel.status = $status")
+                .WithParam("status", status.ToString());
+        }
 
+        string field = SortingOptionsMap.GetValueOrDefault(orderBy ?? "", "rel.createdAt");
+        string direction = orderAscending ? "ASC" : "DESC";
         return await query
             .Return("item, properties(rel) AS userData", row =>
                 Tuple.Create(row.Read<LibraryItem>("item"), row.Read<HasInLibrary>("userData"))
             )
-            .OrderBy(
-                orderAscending
-                    ? "rel.createdAt ASC, item.bookId ASC"
-                    : "rel.createdAt DESC, item.bookId ASC"
-            )
-            .Skip(skip)
-            .Limit(limit)
+            .OrderBy($"{field} {direction}, item.bookId ASC")
             .ToListAsync(ct);
     }
 

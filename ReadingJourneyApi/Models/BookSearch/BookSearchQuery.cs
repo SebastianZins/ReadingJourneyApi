@@ -13,10 +13,6 @@ public sealed class BookSearchQuery
     public required string? Subject { get; set; }
     public required string? Isbn { get; set; }
     public required string? Issn { get; set; }
-    public required bool NegateTitle { get; set; } = false;
-    public required bool NegateAuthor { get; set; } = false;
-    public required bool NegatePublisher { get; set; } = false;
-    public required bool NegateSubject { get; set; } = false;
 
     [SetsRequiredMembers]
     public BookSearchQuery(
@@ -28,11 +24,7 @@ public sealed class BookSearchQuery
         string? Publisher,
         string? Subject,
         string? Isbn,
-        string? Issn,
-        bool NegateTitle = false,
-        bool NegateAuthor = false,
-        bool NegatePublisher = false,
-        bool NegateSubject = false
+        string? Issn
     )
     {
         this.Page = Page;
@@ -44,9 +36,5 @@ public sealed class BookSearchQuery
         this.Subject = Subject;
         this.Isbn = Isbn;
         this.Issn = Issn;
-        this.NegateTitle = NegateTitle;
-        this.NegateAuthor = NegateAuthor;
-        this.NegatePublisher = NegatePublisher;
-        this.NegateSubject = NegateSubject;
     }
 }

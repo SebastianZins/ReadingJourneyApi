@@ -1,3 +1,4 @@
+using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.Models.Memgraph.Nodes;
 using ReadingJourneyApi.Models.Memgraph.Relationships;
 
@@ -9,11 +10,18 @@ public interface ILibraryRepository
     Task<List<Tuple<LibraryItem, HasInLibrary>>> GetLibraryItemsAsync(
         CancellationToken ct,
         Guid userId,
-        List<string>? ids = null,
+        string orderBy = "createdAt",
         bool orderAscending = true,
-        int skip = 0,
-        int limit = 20,
-        string? search = null
+        List<string>? ids = null,
+        string? search = null,
+        string? language = null,
+        string? title = null,
+        string? author = null,
+        string? publisher = null,
+        string? subject = null,
+        string? isbn = null,
+        string? issn = null,
+        EReadingStatus? status = null
     );
 
     /// <summary>Finds the user's entry by provider book ID or returns null.</summary>

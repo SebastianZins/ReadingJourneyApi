@@ -11,7 +11,14 @@ public class LibraryItem : GraphNode
     public List<string> Authors { get; set; } = new List<string>();
     public string? Publisher { get; set; }
     public string? PublishedDate { get; set; }
+    public string? Description { get; set; }
+    public string? ISBN10 { get; set; }
+    public string? ISBN13 { get; set; }
     public List<string> Categories { get; set; } = new List<string>();
+    public string? SmallThumbnail { get; set; }
+    public string? Thumbnail { get; set; }
+    public string? Language { get; set; }
+    public string? MaturityRating { get; set; }
 
     public LibraryItem() { }
 
@@ -23,7 +30,14 @@ public class LibraryItem : GraphNode
         List<string> Authors,
         string? Publisher,
         string? PublishedDate,
-        List<string> Categories
+        string? Description,
+        string? ISBN10,
+        string? ISBN13,
+        List<string> Categories,
+        string? SmallThumbnail,
+        string? Thumbnail,
+        string? Language,
+        string? MaturityRating
     )
     {
         this.BookId = BookId;
@@ -33,6 +47,13 @@ public class LibraryItem : GraphNode
         this.Authors = Authors;
         this.Publisher = Publisher;
         this.PublishedDate = PublishedDate;
+        this.Description = Description;
+        this.ISBN10 = ISBN10;
+        this.ISBN13 = ISBN13;
         this.Categories = Categories;
+        this.SmallThumbnail = SmallThumbnail;
+        this.Thumbnail = Thumbnail;
+        this.Language = Language;
+        this.MaturityRating = MaturityRating;
     }
 }

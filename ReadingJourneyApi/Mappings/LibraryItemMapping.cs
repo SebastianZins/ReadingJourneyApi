@@ -1,4 +1,4 @@
-using ReadingJourneyApi.DTOs.V1.Library;
+using ReadingJourneyApi.DTOs.V1.BookData;
 using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.Models.Memgraph.Nodes;
 using ReadingJourneyApi.Models.Memgraph.Relationships;
@@ -8,13 +8,12 @@ namespace ReadingJourneyApi.Mappings;
 public static class LibraryItemMapping
 {
     /// <summary>Maps a library entry, including its reading status, to the HTTP representation.</summary>
-    public static LibraryItemDto ToDto(this LibraryItem book, HasInLibrary rel)
+    public static BookLibraryDataDto ToDto(this LibraryItem book, HasInLibrary rel)
     {
         return new(
-            // Book Data
-            book.Id,
             rel.CreatedAt,
             rel.UpdatedAt,
+            // Book Data
             book.BookId,
             book.TotalPages,
             book.Title,
@@ -22,7 +21,14 @@ public static class LibraryItemMapping
             book.Authors,
             book.Publisher,
             book.PublishedDate,
+            book.Description,
+            book.ISBN10,
+            book.ISBN13,
             book.Categories,
+            ThumbnailUrl.Normalize(book.SmallThumbnail),
+            ThumbnailUrl.Normalize(book.Thumbnail),
+            book.Language,
+            book.MaturityRating,
             // User Data
             rel.ReadPages,
             rel.Started,
@@ -36,22 +42,29 @@ public static class LibraryItemMapping
     }
 
     /// <summary>Extracts book metadata.</summary>
-    public static LibraryItem NodeFromDto(this LibraryItemDto book)
+    public static LibraryItem NodeFromDto(this BookLibraryDataDto book)
     {
         return new LibraryItem(
-            book.BookId,
+            book.Id,
             book.TotalPages,
             book.Title,
             book.Subtitle,
-            book.Authors ?? new List<string>(),
+            book.Authors,
             book.Publisher,
             book.PublishedDate,
-            book.Categories ?? new List<string>()
+            book.Description,
+            book.ISBN10,
+            book.ISBN13,
+            book.Categories,
+            ThumbnailUrl.Normalize(book.SmallThumbnail),
+            ThumbnailUrl.Normalize(book.Thumbnail),
+            book.Language,
+            book.MaturityRating
         );
     }
 
     /// <summary>Extracts the user's library data.</summary>
-    public static HasInLibrary RelFromDto(this LibraryItemDto book)
+    public static HasInLibrary RelFromDto(this BookLibraryDataDto book)
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         return new HasInLibrary(

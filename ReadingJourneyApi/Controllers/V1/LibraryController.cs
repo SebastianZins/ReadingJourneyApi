@@ -1,3 +1,4 @@
+using ReadingJourneyApi.DTOs.V1.BookData;
 using ReadingJourneyApi.DTOs.V1.Library;
 using ReadingJourneyApi.Services;
 
@@ -16,7 +17,7 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
         [FromBody] GetLibraryItemsQueryDto requestData
     )
     {
-        List<LibraryItemDto> books = await libraryService.GetLibraryItemsAsync(
+        List<BookLibraryDataDto> books = await libraryService.GetLibraryItemsAsync(
             User,
             ct,
             requestData
@@ -31,7 +32,7 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
         [FromBody] GetLibraryItemsQueryDto requestData
     )
     {
-        List<LibraryItemDto> books = await libraryService.GetLibraryItemsAsync(
+        List<BookLibraryDataDto> books = await libraryService.GetLibraryItemsAsync(
             User,
             ct,
             requestData
@@ -46,7 +47,7 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
         [FromQuery] string id
     )
     {
-        LibraryItemDto? book = await libraryService.GetLibraryItemAsync(User, id, ct);
+        BookLibraryDataDto? book = await libraryService.GetLibraryItemAsync(User, id, ct);
         return Ok(book);
     }
 
@@ -54,7 +55,7 @@ public sealed class LibraryController(LibraryService libraryService) : Controlle
     [HttpPut("book")]
     public async Task<ActionResult> AddToLibraryAsync(
         CancellationToken ct,
-        [FromBody] LibraryItemDto item
+        [FromBody] BookLibraryDataDto item
     )
     {
         await libraryService.AddToLibraryAsync(User, item, ct);

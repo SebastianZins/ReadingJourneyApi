@@ -4,7 +4,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using MongoDB.Driver;
-using ReadingJourneyApi.DTOs.V1.Library;
+using ReadingJourneyApi.DTOs.V1.BookData;
 using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.Interfaces.Database;
 using Xunit;
@@ -31,6 +31,10 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
             ["bookId"] = BookId,
             ["title"] = "Dune",
             ["authors"] = new[] { "Frank Herbert" },
+            ["totalPages"] = 300L,
+            ["categories"] = new[] { "Fiction" },
+            ["smallThumbnail"] = "http://books.google.com/cover?zoom=5&id=abc",
+            ["thumbnail"] = "https://covers.example/large?size=2&v=1",
             ["createdAt"] = 100L,
         }, new()
         {
@@ -48,28 +52,53 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
         {
             ids = filterByBookId ? new[] { BookId } : null,
             orderAscending = false,
-            skip = 4,
-            limit = 3,
+            language = " de ",
+            title = " Dune ",
+            author = " Herbert ",
+            subject = " Fiction ",
+            publisher = " Ace ",
+            isbn = " 1234567890 ",
+            issn = " 1234-5678 ",
+            status = EReadingStatus.PAUSED,
             search = " Dune ",
         });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        LibraryItemDto book = Assert.Single((await response.Content.ReadFromJsonAsync<List<LibraryItemDto>>())!);
-        Assert.Equal(ItemId, book.Id);
-        Assert.Equal(BookId, book.BookId);
+        BookLibraryDataDto book = Assert.Single((await response.Content.ReadFromJsonAsync<List<BookLibraryDataDto>>())!);
+        Assert.Equal(BookId, book.Id);
         Assert.Equal("Dune", book.Title);
         Assert.NotNull(book.Authors);
         Assert.Equal("Frank Herbert", Assert.Single(book.Authors));
+        Assert.Equal(300, book.TotalPages);
+        Assert.Equal("Fiction", Assert.Single(book.Categories));
+        Assert.Equal("https://books.google.com/cover?zoom=5&id=abc", book.SmallThumbnail);
+        Assert.Equal("https://covers.example/large?size=2&v=1", book.Thumbnail);
         Assert.True(book.IsHidden);
-        Assert.Equal(200L, book.CreatedAt);
-        Assert.Equal(300L, book.UpdatedAt);
+        Assert.Equal(200L, book.Created);
+        Assert.Equal(300L, book.Updated);
         Assert.Equal(42, book.ReadPages);
         Assert.Equal(EReadingStatus.PAUSED, book.Status);
 
         GraphCommand query = Assert.Single(graph.Commands);
         Assert.Equal(OwnerId.ToString(), query.Parameters["userId"]);
         Assert.Contains("u.id = $userId", query.Text);
-        Assert.EndsWith("ORDER BY rel.createdAt DESC, item.bookId ASC SKIP 4 LIMIT 3", query.Text);
+        Assert.EndsWith("ORDER BY rel.createdAt DESC, item.bookId ASC", query.Text);
+        Assert.Contains("item.language, '')) CONTAINS toLower($language)", query.Text);
+        Assert.Contains("item.title, '')) CONTAINS toLower($title)", query.Text);
+        Assert.Contains("item.publisher, '')) CONTAINS toLower($publisher)", query.Text);
+        Assert.Contains("item.authors, []) WHERE toLower(entry) CONTAINS toLower($author)", query.Text);
+        Assert.Contains("item.categories, []) WHERE toLower(entry) CONTAINS toLower($subject)", query.Text);
+        Assert.Contains("(item.isbn10 = $isbn OR item.isbn13 = $isbn)", query.Text);
+        Assert.Contains("item.issn, '')) CONTAINS toLower($issn)", query.Text);
+        Assert.Contains("rel.status = $status", query.Text);
+        Assert.Equal("de", query.Parameters["language"]);
+        Assert.Equal("Dune", query.Parameters["title"]);
+        Assert.Equal("Ace", query.Parameters["publisher"]);
+        Assert.Equal("Herbert", query.Parameters["author"]);
+        Assert.Equal("Fiction", query.Parameters["subject"]);
+        Assert.Equal("1234567890", query.Parameters["isbn"]);
+        Assert.Equal("1234-5678", query.Parameters["issn"]);
+        Assert.Equal("PAUSED", query.Parameters["status"]);
         if (!filterByBookId)
         {
             Assert.DoesNotContain("item.id IN", query.Text);
@@ -100,7 +129,7 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
         using HttpResponseMessage response = await client.PostAsJsonAsync(Root + route, new { ids = Array.Empty<string>() });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Empty((await response.Content.ReadFromJsonAsync<List<LibraryItemDto>>())!);
+        Assert.Empty((await response.Content.ReadFromJsonAsync<List<BookLibraryDataDto>>())!);
         Assert.Empty(Assert.IsType<string[]>(Assert.Single(graph.Commands).Parameters["ids"]));
     }
 
@@ -123,12 +152,11 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
         Assert.Equal(exists ? HttpStatusCode.OK : HttpStatusCode.NoContent, response.StatusCode);
         if (exists)
         {
-            var book = await response.Content.ReadFromJsonAsync<LibraryItemDto>();
+            var book = await response.Content.ReadFromJsonAsync<BookLibraryDataDto>();
             Assert.NotNull(book);
-            Assert.Equal(ItemId, book.Id);
+            Assert.Equal(BookId, book.Id);
             Assert.Equal("Personal", book.Comment);
             Assert.Equal(5, book.Rating);
-            Assert.Equal(BookId, book.BookId);
         }
         GraphCommand query = Assert.Single(graph.Commands);
         Assert.Contains("item.bookId = $bookId", query.Text);
@@ -160,7 +188,15 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
         await using WebApplication app = await StartApi(graph, database);
         using HttpClient client = app.GetTestClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestScheme);
-        var book = new { bookId = BookId, title = "Dune", totalPages = 300, status = requestedStatus };
+        var book = new
+        {
+            id = BookId,
+            title = "Dune",
+            totalPages = 300,
+            authors = new[] { "Frank Herbert" },
+            categories = Array.Empty<string>(),
+            status = requestedStatus
+        };
 
         using HttpResponseMessage withoutXsrf = await client.PutAsJsonAsync(Root + "book", book);
         Assert.Equal(HttpStatusCode.BadRequest, withoutXsrf.StatusCode);
@@ -183,7 +219,7 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
         Assert.Equal(0, properties["readPages"]);
         Assert.Equal(false, properties["isHidden"]);
         Assert.Equal(expectedStatus.ToString(), properties["status"]);
-        Assert.Empty(Assert.IsType<List<string>>(metadata["authors"]));
+        Assert.Equal("Frank Herbert", Assert.Single(Assert.IsType<List<string>>(metadata["authors"])));
         Assert.Equal(expectedStatus == EReadingStatus.READING, properties.ContainsKey("started"));
     }
 
@@ -197,7 +233,13 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
 
         using var response = await client.PutAsJsonAsync(Root + "book", new
         {
-            bookId = BookId, title = "Dune", totalPages = 300,
+            id = BookId,
+            title = "Dune",
+            totalPages = 300,
+            authors = new[] { "Frank Herbert" },
+            categories = new[] { "Fiction" },
+            smallThumbnail = "  http://books.google.com/cover?zoom=5&id=abc ",
+            thumbnail = "https://covers.example/large?size=2&v=1",
             isHidden = true, readPages = 50, started = 100L, finished = 300L,
             totalReadingTime = 200L, comment = "Personal", rating = 5, status = EReadingStatus.PAUSED,
         });
@@ -206,6 +248,9 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
         var command = Assert.Single(graph.Commands);
         var data = Assert.IsType<Dictionary<string, object>>(command.Parameters["data"]);
         var book = Assert.IsType<Dictionary<string, object>>(command.Parameters["book"]);
+        Assert.Equal("Fiction", Assert.Single(Assert.IsType<List<string>>(book["categories"])));
+        Assert.Equal("https://books.google.com/cover?zoom=5&id=abc", book["smallThumbnail"]);
+        Assert.Equal("https://covers.example/large?size=2&v=1", book["thumbnail"]);
         Assert.Equal(100L, data["started"]);
         Assert.Equal(300L, data["finished"]);
         Assert.Equal(200L, data["totalReadingTime"]);

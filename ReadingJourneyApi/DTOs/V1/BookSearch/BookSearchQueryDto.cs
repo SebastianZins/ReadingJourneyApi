@@ -9,9 +9,5 @@ public sealed record BookSearchQueryDto(
     string? Publisher,
     string? Subject,
     string? Isbn,
-    string? Issn,
-    bool? NegateTitle,
-    bool? NegateAuthor,
-    bool? NegatePublisher,
-    bool? NegateSubject
+    string? Issn
 );

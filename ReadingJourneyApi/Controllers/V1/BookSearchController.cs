@@ -1,3 +1,4 @@
+using ReadingJourneyApi.DTOs.V1.BookData;
 using ReadingJourneyApi.DTOs.V1.BookSearch;
 using ReadingJourneyApi.Mappings;
 using ReadingJourneyApi.Models.BookSearch;
@@ -12,18 +13,18 @@ namespace ReadingJourneyApi.Controllers.V1;
 public sealed class BookSearchController(GoogleBooksService googleBooksService) : ControllerBase
 {
     [HttpPost("search")]
-    public async Task<ActionResult<BookSearchResultDto>> SearchBooksAsync(
+    public async Task<ActionResult<List<BookDataDto>>> SearchBooksAsync(
         CancellationToken ct,
         [FromBody] BookSearchQueryDto request
     )
     {
         BookSearchQuery query = request.FromDto();
-        BookSearchResultDto results = await googleBooksService.SearchBooksAsync(User, query, ct);
+        List<BookDataDto> results = await googleBooksService.SearchBooksAsync(User, query, ct);
         return Ok(results);
     }
 
     [HttpGet("details")]
-    public async Task<ActionResult<BookSearchItemDto>> GetBookDetailsByIdAsync(
+    public async Task<ActionResult<BookDataDto>> GetBookDetailsByIdAsync(
         CancellationToken ct,
         [FromQuery] string id
     )
@@ -39,11 +40,7 @@ public sealed class BookSearchController(GoogleBooksService googleBooksService) 
             return Ok(null);
         }
 
-        BookSearchItemDto? result = await googleBooksService.GetBookDetailsByIdAsync(
-            volumeId,
-            ct,
-            User
-        );
+        BookDataDto? result = await googleBooksService.GetBookDetailsByIdAsync(volumeId, ct, User);
         return Ok(result);
     }
 }

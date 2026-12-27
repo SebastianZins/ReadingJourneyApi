@@ -1,3 +1,4 @@
+using ReadingJourneyApi.Interfaces.Repositories;
 using ReadingJourneyApi.Database.Memgraph;
 using ReadingJourneyApi.Interfaces.Database;
 using ReadingJourneyApi.Models.Memgraph.Nodes;
@@ -26,10 +27,10 @@ public sealed class GraphTests
 
     /// <summary>Checks that list and text filters preserve ownership scope and bind values separately.</summary>
     [Fact]
-    public async Task LibrarySearchBindsFiltersAndKeepsPagingStable()
+    public async Task LibrarySearchBindsFiltersWithoutPaging()
     {
         var db = new GraphTestExecutor();
-        var repository = new LibraryRepository(db);
+        ILibraryRepository repository = new LibraryRepository(db);
         Guid userId = Guid.NewGuid();
         const string bookId = "provider-id";
         const string search = "O'Connor";
@@ -37,10 +38,8 @@ public sealed class GraphTests
         await repository.GetLibraryItemsAsync(
             default,
             userId,
-            [bookId],
+            ids: [bookId],
             orderAscending: false,
-            skip: 10,
-            limit: 5,
             search: search
         );
 
@@ -50,7 +49,7 @@ public sealed class GraphTests
         Assert.Contains("WHERE u.id = $userId AND item.bookId IN $ids AND (", query.Text);
         Assert.Contains("coalesce(item.subtitle", query.Text);
         Assert.Contains("any(entry IN coalesce(item.authors, [])", query.Text);
-        Assert.EndsWith("ORDER BY rel.createdAt DESC, item.bookId ASC SKIP 10 LIMIT 5", query.Text);
+        Assert.EndsWith("ORDER BY rel.createdAt DESC, item.bookId ASC", query.Text);
         Assert.DoesNotContain(search, query.Text);
         Assert.Equal(userId.ToString(), query.Parameters["userId"]);
         Assert.Equal(bookId, Assert.Single((string[])query.Parameters["ids"]));
@@ -59,7 +58,7 @@ public sealed class GraphTests
         await repository.GetLibraryItemsAsync(
             default,
             userId,
-            [bookId],
+            ids: [bookId],
             search: " "
         );
         Assert.Contains("item.bookId IN $ids", db.Commands[^1].Text);
@@ -189,17 +188,19 @@ public sealed class GraphTests
     }
 
     [Theory]
-    [InlineData(true, "ASC")]
-    [InlineData(false, "DESC")]
-    public async Task SortsByDateAddedWithStablePages(bool ascending, string direction)
+    [InlineData("createdAt", true, "rel.createdAt ASC")]
+    [InlineData("updatedAt", false, "rel.updatedAt DESC")]
+    [InlineData("title", true, "item.title ASC")]
+    [InlineData("unknown", false, "rel.createdAt DESC")]
+    public async Task SortsLibraryByAllowedField(string field, bool ascending, string expected)
     {
         GraphTestExecutor db = new();
-        LibraryRepository repository = new(db);
+        ILibraryRepository repository = new LibraryRepository(db);
 
-        await repository.GetLibraryItemsAsync(default, Guid.NewGuid(), orderAscending: ascending);
+        await repository.GetLibraryItemsAsync(default, Guid.NewGuid(), field, ascending);
 
         Assert.EndsWith(
-            $"ORDER BY rel.createdAt {direction}, item.bookId ASC SKIP 0 LIMIT 20",
+            $"ORDER BY {expected}, item.bookId ASC",
             Assert.Single(db.Commands).Text
         );
     }

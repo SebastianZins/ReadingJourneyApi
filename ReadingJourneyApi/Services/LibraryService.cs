@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using DnsClient;
+using ReadingJourneyApi.DTOs.V1.BookData;
 using ReadingJourneyApi.DTOs.V1.Library;
 using ReadingJourneyApi.Interfaces.Repositories;
 using ReadingJourneyApi.Mappings;
@@ -17,7 +18,7 @@ namespace ReadingJourneyApi.Services
         /// <summary>
         /// Lists and maps the authenticated user's library entries with optional search and paging.
         /// </summary>
-        public async Task<List<LibraryItemDto>> GetLibraryItemsAsync(
+        public async Task<List<BookLibraryDataDto>> GetLibraryItemsAsync(
             ClaimsPrincipal claims,
             CancellationToken ct,
             GetLibraryItemsQueryDto requestData
@@ -28,11 +29,18 @@ namespace ReadingJourneyApi.Services
             books = await libraryRepo.GetLibraryItemsAsync(
                 ct,
                 userId,
-                requestData.ids,
+                requestData.orderBy,
                 requestData.orderAscending,
-                requestData.skip,
-                requestData.limit,
-                requestData.search
+                requestData.ids,
+                requestData.search,
+                requestData.language,
+                requestData.title,
+                requestData.author,
+                requestData.publisher,
+                requestData.subject,
+                requestData.isbn,
+                requestData.issn,
+                requestData.status
             );
             return books.Select(b => b.Item1.ToDto(b.Item2)).ToList();
         }
@@ -40,7 +48,7 @@ namespace ReadingJourneyApi.Services
         /// <summary>
         /// Returns the user's entry by provider ID, or null.
         /// </summary>
-        public async Task<LibraryItemDto?> GetLibraryItemAsync(
+        public async Task<BookLibraryDataDto?> GetLibraryItemAsync(
             ClaimsPrincipal claims,
             string id,
             CancellationToken ct
@@ -60,7 +68,7 @@ namespace ReadingJourneyApi.Services
         /// </summary>
         public async Task AddToLibraryAsync(
             ClaimsPrincipal claims,
-            LibraryItemDto itemDto,
+            BookLibraryDataDto itemDto,
             CancellationToken ct
         )
         {

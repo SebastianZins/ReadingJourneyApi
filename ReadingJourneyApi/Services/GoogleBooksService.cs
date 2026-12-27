@@ -1,7 +1,6 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using System.Text.Json;
-using Neo4j.Driver;
-using ReadingJourneyApi.DTOs.V1.BookSearch;
+using ReadingJourneyApi.DTOs.V1.BookData;
 using ReadingJourneyApi.Mappings;
 using ReadingJourneyApi.Models.BookSearch;
 using ReadingJourneyApi.Models.Google;
@@ -12,7 +11,7 @@ namespace ReadingJourneyApi.Services;
 
 public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi, LibraryService libraryService)
 {
-    public async Task<BookSearchResultDto> SearchBooksAsync(
+    public async Task<List<BookDataDto>> SearchBooksAsync(
         ClaimsPrincipal claims,
         BookSearchQuery query,
         CancellationToken ct
@@ -41,48 +40,35 @@ public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi, LibrarySer
             query.Subject,
             query.Isbn,
             query.Issn,
-            query.NegateTitle,
-            query.NegateAuthor,
-            query.NegatePublisher,
-            query.NegateSubject,
             ct
         );
 
-        GoogleResult resultObject = JsonSerializer.Deserialize<GoogleResult>(resultString)
-            ?? new GoogleResult(0, new List<GoogleResultItem>());
-        if (resultObject.items == null)
+        GoogleResult? result = JsonSerializer.Deserialize<GoogleResult>(resultString);
+        List<GoogleResultItem> books = result?.items?.Where(IsValidSearchResult).ToList() ?? [];
+        if (books.Count == 0)
         {
-            resultObject.items = new List<GoogleResultItem>();
+            return [];
         }
-
-        // filter all results without a title
-        int numResultsWithEmpty = resultObject.items.Count(book =>
-            string.IsNullOrWhiteSpace(book.volumeInfo.title)
-            || string.IsNullOrWhiteSpace(book.volumeInfo.description)
-            || book.volumeInfo.authors == null
-            || book.volumeInfo.authors.Count == 0
-        );
-        resultObject.totalItems = Math.Max(resultObject.totalItems - numResultsWithEmpty, 0);
-        resultObject.items = resultObject
-            .items.Where(book =>
-                !string.IsNullOrWhiteSpace(book.volumeInfo.title)
-                && !string.IsNullOrWhiteSpace(book.volumeInfo.description)
-                && book.volumeInfo.authors != null
-                && book.volumeInfo.authors.Count > 0
-            )
-            .ToList();
 
         Dictionary<string, HasInLibrary> userData = await libraryService.GetUserDataForBookIds(
             claims,
-            resultObject.items.Select(book => "G::" + book.id).ToList(),
+            books.Select(book => $"G::{book.id}").ToList(),
             ct
         );
 
-        BookSearchResultDto genericResult = resultObject.ToDto(userData);
-        return genericResult;
+        return books
+            .Select(book => book.ToDto(userData.GetValueOrDefault($"G::{book.id}")))
+            .ToList();
     }
 
-    public async Task<BookSearchItemDto?> GetBookDetailsByIdAsync(
+    private static bool IsValidSearchResult(GoogleResultItem? book)
+    {
+        return book?.volumeInfo is { pageCount: > 0, authors: { } authors } info
+            && !string.IsNullOrWhiteSpace(info.title)
+            && authors.Any(author => !string.IsNullOrWhiteSpace(author));
+    }
+
+    public async Task<BookDataDto?> GetBookDetailsByIdAsync(
         string id,
         CancellationToken ct,
         ClaimsPrincipal claims
@@ -101,7 +87,7 @@ public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi, LibrarySer
             $"G::{parsedResult!.id}",
             ct
         );
-        BookSearchItemDto dto = parsedResult.ToDto(userData);
+        BookDataDto dto = parsedResult.ToDto(userData);
         return dto;
     }
 }
