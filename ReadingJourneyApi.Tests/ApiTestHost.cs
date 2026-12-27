@@ -26,13 +26,19 @@ internal static class ApiTestHost
     internal const string TestScheme = "LibraryTest";
     internal static readonly Guid OwnerId = Guid.NewGuid();
 
-    internal static async Task<WebApplication> StartApi(GraphTestExecutor graph, IMongoDatabase database)
+    internal static async Task<WebApplication> StartApi(
+        GraphTestExecutor graph,
+        IMongoDatabase database,
+        Action<IServiceCollection>? configureServices = null
+    )
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
-        {
-            EnvironmentName = "Development",
-            ApplicationName = typeof(LibraryController).Assembly.GetName().Name!,
-        });
+        var builder = WebApplication.CreateBuilder(
+            new WebApplicationOptions
+            {
+                EnvironmentName = "Development",
+                ApplicationName = typeof(LibraryController).Assembly.GetName().Name!,
+            }
+        );
         builder.Logging.ClearProviders();
         builder.Logging.AddConsole();
         builder.WebHost.UseTestServer();
@@ -43,8 +49,11 @@ internal static class ApiTestHost
         builder.Services.Configure<KeyManagementOptions>(options =>
             options.XmlRepository = new InMemoryKeyRepository()
         );
-        builder.Services.AddAuthentication(TestScheme)
-            .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(TestScheme, _ => { });
+        builder
+            .Services.AddAuthentication(TestScheme)
+            .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(TestScheme, _ =>
+            { });
+        configureServices?.Invoke(builder.Services);
         var app = builder.Build();
         app.UseSecurity(local: true);
         app.MapControllers();
@@ -59,7 +68,9 @@ internal static class ApiTestHost
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
         string csrf = Assert.Single(cookies, cookie => cookie.StartsWith("RJ-CSRF=")).Split(';')[0];
-        string xsrf = Assert.Single(cookies, cookie => cookie.StartsWith("RJ-XSRF-TOKEN=")).Split(';')[0];
+        string xsrf = Assert
+            .Single(cookies, cookie => cookie.StartsWith("RJ-XSRF-TOKEN="))
+            .Split(';')[0];
         client.DefaultRequestHeaders.Add("Cookie", csrf);
         client.DefaultRequestHeaders.Add("X-RJ-XSRF-TOKEN", xsrf["RJ-XSRF-TOKEN=".Length..]);
     }
@@ -77,8 +88,12 @@ internal static class ApiTestHost
                 return Task.FromResult(AuthenticateResult.NoResult());
             }
 
-            var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", OwnerId.ToString())], TestScheme));
-            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(user, TestScheme)));
+            var user = new ClaimsPrincipal(
+                new ClaimsIdentity([new Claim("sub", OwnerId.ToString())], TestScheme)
+            );
+            return Task.FromResult(
+                AuthenticateResult.Success(new AuthenticationTicket(user, TestScheme))
+            );
         }
     }
 
@@ -88,6 +103,7 @@ internal static class ApiTestHost
 
         public IReadOnlyCollection<XElement> GetAllElements() => [.. keys];
 
-        public void StoreElement(XElement element, string friendlyName) => keys.Add(new XElement(element));
+        public void StoreElement(XElement element, string friendlyName) =>
+            keys.Add(new XElement(element));
     }
 }

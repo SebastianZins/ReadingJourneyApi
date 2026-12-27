@@ -10,6 +10,20 @@ namespace ReadingJourneyApi.Controllers.V1;
 [Route("api/v{version:apiVersion}/users")]
 public sealed class UserController(UserService users) : ControllerBase
 {
+    [HttpPatch("me/settings")]
+    public async Task<IActionResult> UpdateSettings(
+        UpdateUserSettingsDto changes,
+        CancellationToken ct
+    )
+    {
+        if (!UserHelper.TryGetUserId(User, out Guid userId))
+        {
+            return Unauthorized();
+        }
+
+        return await users.UpdateSettings(userId, changes, ct) ? NoContent() : BadRequest();
+    }
+
     [HttpGet("me")]
     public async Task<ActionResult<UserDto>> Me(CancellationToken ct)
     {

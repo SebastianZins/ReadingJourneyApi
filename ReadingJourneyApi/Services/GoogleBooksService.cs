@@ -1,16 +1,18 @@
-﻿using System.Text.Json;
-using Neo4j.Driver;
-using ReadingJourneyApi.DTOs.V1.BookSearch;
+using System.Security.Claims;
+using System.Text.Json;
+using ReadingJourneyApi.DTOs.V1.BookData;
 using ReadingJourneyApi.Mappings;
 using ReadingJourneyApi.Models.BookSearch;
 using ReadingJourneyApi.Models.Google;
+using ReadingJourneyApi.Models.Memgraph.Relationships;
 using ReadingJourneyApi.Repositories.Google;
 
 namespace ReadingJourneyApi.Services;
 
-public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi)
+public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi, LibraryService libraryService)
 {
-    public async Task<BookSearchResultDto> SearchBooksAsync(
+    public async Task<List<BookDataDto>> SearchBooksAsync(
+        ClaimsPrincipal claims,
         BookSearchQuery query,
         CancellationToken ct
     )
@@ -38,46 +40,55 @@ public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi)
             query.Subject,
             query.Isbn,
             query.Issn,
-            query.NegateTitle,
-            query.NegateAuthor,
-            query.NegatePublisher,
-            query.NegateSubject,
             ct
         );
 
-        GoogleResult resultObject = JsonSerializer.Deserialize<GoogleResult>(resultString)
-            ?? new GoogleResult(0, new List<GoogleResultItem>());
-        if (resultObject.items == null)
+        GoogleResult? result = JsonSerializer.Deserialize<GoogleResult>(resultString);
+        List<GoogleResultItem> books = result?.items?.Where(IsValidSearchResult).ToList() ?? [];
+        if (books.Count == 0)
         {
-            resultObject.items = new List<GoogleResultItem>();
+            return [];
         }
 
-        // filter all results without a title
-        int numResultsWithEmpty = resultObject.items.Count(book =>
-            string.IsNullOrWhiteSpace(book.volumeInfo.title)
-            || string.IsNullOrWhiteSpace(book.volumeInfo.description)
-            || book.volumeInfo.authors == null
-            || book.volumeInfo.authors.Count == 0
+        Dictionary<string, HasInLibrary> userData = await libraryService.GetUserDataForBookIds(
+            claims,
+            books.Select(book => $"G::{book.id}").ToList(),
+            ct
         );
-        resultObject.totalItems = Math.Max(resultObject.totalItems - numResultsWithEmpty, 0);
-        resultObject.items = resultObject
-            .items.Where(book =>
-                !string.IsNullOrWhiteSpace(book.volumeInfo.title)
-                && !string.IsNullOrWhiteSpace(book.volumeInfo.description)
-                && book.volumeInfo.authors != null
-                && book.volumeInfo.authors.Count > 0
-            )
-            .ToList();
 
-        BookSearchResultDto genericResult = resultObject.ToDto();
-        return genericResult;
+        List<BookDataDto> results = books
+            .Select(book => book.ToDto(userData.GetValueOrDefault($"G::{book.id}")))
+            .ToList();
+        return BookOrdering.Sort(results, query.OrderBy, query.OrderAscending);
     }
 
-    public async Task<BookSearchItemDto?> GetBookDetailsByIdAsync(string id, CancellationToken ct)
+    private static bool IsValidSearchResult(GoogleResultItem? book)
+    {
+        return book?.volumeInfo is { pageCount: > 0, authors: { } authors } info
+            && !string.IsNullOrWhiteSpace(info.title)
+            && authors.Any(author => !string.IsNullOrWhiteSpace(author));
+    }
+
+    public async Task<BookDataDto?> GetBookDetailsByIdAsync(
+        string id,
+        CancellationToken ct,
+        ClaimsPrincipal claims
+    )
     {
         string? result = await googleBooksApi.GetVolumeAsync(id, ct);
-        return result is null
-            ? null
-            : JsonSerializer.Deserialize<GoogleResultItem>(result)?.ToDto();
+
+        if (result is null)
+        {
+            return null;
+        }
+
+        GoogleResultItem? parsedResult = JsonSerializer.Deserialize<GoogleResultItem>(result);
+        HasInLibrary? userData = await libraryService.GetUserDataForBookId(
+            claims,
+            $"G::{parsedResult!.id}",
+            ct
+        );
+        BookDataDto dto = parsedResult.ToDto(userData);
+        return dto;
     }
 }

@@ -1,8 +1,6 @@
-using Neo4j.Driver;
+using ReadingJourneyApi.Interfaces.Repositories;
 using ReadingJourneyApi.Database.Memgraph;
 using ReadingJourneyApi.Interfaces.Database;
-using ReadingJourneyApi.Models.Base;
-using ReadingJourneyApi.Models.Memgraph;
 using ReadingJourneyApi.Models.Memgraph.Nodes;
 using ReadingJourneyApi.Repositories.Memgraph;
 using Xunit;
@@ -11,158 +9,91 @@ namespace ReadingJourneyApi.Tests;
 
 public sealed class GraphTests
 {
-    private class ReadingRelationship() : GraphRelationship("READS");
-
-    sealed class Capture : IGraphExecutor
-    {
-        public GraphCommand? Last;
-
-        public Task<List<T>> Run<T>(
-            GraphCommand command,
-            Func<IRecord, T> map,
-            CancellationToken ct
-        )
-        {
-            Last = command;
-            return Task.FromResult<List<T>>([]);
-        }
-    }
-
     [Fact]
-    public async Task TypedQueriesBindValues()
+    public async Task BookIdIsRequiredBeforeWritingAndDuplicateMembershipsFailOnRead()
     {
-        var db = new Capture();
-        var client = new GraphClient(db);
-        var id = Guid.CreateVersion7();
-        var mail = "b'ooks@example.com";
-        await client
-            .Match<User>("u")
-            .Where(u => u.Id == id)
-            .And(u => u.Mail == mail)
-            .OrderByDescending(u => u.CreatedAt)
-            .Skip(1)
-            .Limit(5)
-            .Return("u")
-            .ToListAsync();
-        var query = db.Last!;
-        Assert.Equal(
-            "MATCH (u:User) WHERE u.id = $p0 AND u.mail = $p1 RETURN u ORDER BY u.createdAt DESC SKIP 1 LIMIT 5",
-            query.Text
-        );
-        Assert.Equal(mail, query.Parameters["p1"]);
-        Assert.Equal(id.ToString(), query.Parameters["p0"]);
-        Assert.Equal(id, query.Keys.Single().Id);
-        Assert.Throws<ArgumentException>(() => client.Match<User>("not valid"));
-        Assert.Null(
-            client
-                .Match<User>("u")
-                .Where(u => u.Id == id)
-                .Or(u => u.Mail == mail)
-                .Build()
-                .Keys.Single()
-                .Id
-        );
-    }
+        var row = GraphTestExecutor.LibraryRow(new() { ["bookId"] = "edition" });
+        var db = new GraphTestExecutor(row, row);
+        var repository = new LibraryRepository(db);
+        var owner = Guid.NewGuid();
 
-    /// <summary>Checks that traversal uses the configured Memgraph name and locks both endpoints.</summary>
-    [Fact]
-    public void TraversalUsesConfiguredNameAndProtectsBothEnds()
-    {
-        var id = Guid.CreateVersion7();
-        var source = new GraphClient(new Capture()).Match<User>("a").Where(a => a.Id == id);
-        var query = source.Outgoing<ReadingRelationship, User>("b").Build();
-        Assert.Equal("MATCH (a:User)-[:READS]->(b:User) WHERE a.id = $p0 RETURN b", query.Text);
-        Assert.Equal(2, query.Keys.Length);
-        Assert.Equal(
-            "MATCH (a:User)<-[:READS]-(b:User) WHERE a.id = $p0 RETURN b",
-            source.Incoming<ReadingRelationship, User>("b").Build().Text
-        );
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            repository.AddToLibraryAsync(new() { BookId = " " }, new(), owner, default));
+        Assert.Empty(db.Commands);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            repository.GetLibraryItemAsync("edition", owner, default));
+        Assert.Equal("edition", Assert.Single(db.Commands).Parameters["bookId"]);
     }
 
     /// <summary>Checks that list and text filters preserve ownership scope and bind values separately.</summary>
     [Fact]
-    public async Task LibrarySearchBindsFiltersAndKeepsPagingStable()
+    public async Task LibrarySearchBindsFiltersWithoutPaging()
     {
-        var db = new Capture();
-        var repository = new LibraryRepository(db, TimeProvider.System);
+        var db = new GraphTestExecutor();
+        ILibraryRepository repository = new LibraryRepository(db);
         Guid userId = Guid.NewGuid();
         const string bookId = "provider-id";
         const string search = "O'Connor";
 
-        await repository.GetLibraryItemsByIdsAsync(
+        await repository.GetLibraryItemsAsync(
             default,
-            [bookId],
             userId,
+            ids: [bookId],
             orderAscending: false,
-            orderBy: "title",
-            skip: 10,
-            limit: 5,
             search: search
         );
 
-        GraphCommand query = db.Last!;
+        GraphCommand query = db.Commands[^1];
         Assert.False(query.Write);
-        Assert.Contains("(u:User)-[:HAS_IN_LIBRARY]->(item:LibraryItem)", query.Text);
-        Assert.Contains("WHERE (u.id = $p0) AND item.bookId IN $p1 AND (", query.Text);
+        Assert.Contains("(u:User)-[rel:HAS_IN_LIBRARY]->(item:LibraryItem)", query.Text);
+        Assert.Contains("WHERE u.id = $userId AND item.bookId IN $ids AND (", query.Text);
         Assert.Contains("coalesce(item.subtitle", query.Text);
         Assert.Contains("any(entry IN coalesce(item.authors, [])", query.Text);
-        Assert.EndsWith("ORDER BY item.title DESC, item.id ASC SKIP 10 LIMIT 5", query.Text);
+        Assert.EndsWith("ORDER BY rel.createdAt DESC, item.bookId ASC", query.Text);
         Assert.DoesNotContain(search, query.Text);
-        Assert.Equal(userId.ToString(), query.Parameters["p0"]);
-        Assert.Equal(bookId, Assert.Single((object[])query.Parameters["p1"]));
-        Assert.Equal(search, query.Parameters["p2"]);
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            repository.GetLibraryItemsByIdsAsync(
-                default,
-                [bookId],
-                userId,
-                orderBy: "title DESC RETURN u"
-            )
-        );
+        Assert.Equal(userId.ToString(), query.Parameters["userId"]);
+        Assert.Equal(bookId, Assert.Single((string[])query.Parameters["ids"]));
+        Assert.Equal(search, query.Parameters["search"]);
 
-        await repository.GetLibraryItemsByIdsAsync(
+        await repository.GetLibraryItemsAsync(
             default,
-            [bookId],
             userId,
+            ids: [bookId],
             search: " "
         );
-        Assert.Contains("item.bookId IN $p1", db.Last!.Text);
-        Assert.DoesNotContain("CONTAINS", db.Last.Text);
+        Assert.Contains("item.bookId IN $ids", db.Commands[^1].Text);
+        Assert.DoesNotContain("CONTAINS", db.Commands[^1].Text);
     }
 
-    /// <summary>Checks that point writes reserve both endpoints and update only the requested fields.</summary>
+    /// <summary>Checks that point writes update only the requested fields.</summary>
     [Fact]
     public async Task LibraryVisibilityRatingAndCommentsAreUserScoped()
     {
-        var db = new Capture();
-        var repository = new LibraryRepository(db, TimeProvider.System);
+        var db = new GraphTestExecutor();
+        var repository = new LibraryRepository(db);
         Guid userId = Guid.NewGuid();
         const string bookId = "provider-id";
 
         await repository.HideFromLibraryAsync(bookId, userId, default);
-        GraphCommand query = db.Last!;
+        GraphCommand query = db.Commands[^1];
         Assert.True(query.Write);
-        Assert.Equal(
-            [new GraphKey("User", userId), new GraphKey("LibraryItem")],
-            query.Keys
-        );
         Assert.EndsWith(
-            "WHERE (u.id = $p0) AND item.bookId = $p1 SET item.isHidden = $p2, item.updatedAt = $p3 RETURN 1",
+            "WHERE u.id = $userId AND item.bookId = $bookId SET rel.isHidden = $value, rel.updatedAt = $now",
             query.Text
         );
-        Assert.True(Assert.IsType<bool>(query.Parameters["p2"]));
-        Assert.Equal(bookId, query.Parameters["p1"]);
+        Assert.True(Assert.IsType<bool>(query.Parameters["value"]));
+        Assert.Equal(bookId, query.Parameters["bookId"]);
 
         await repository.ShowInLibraryAsync(bookId, userId, default);
-        Assert.False(Assert.IsType<bool>(db.Last!.Parameters["p2"]));
+        Assert.False(Assert.IsType<bool>(db.Commands[^1].Parameters["value"]));
 
         await repository.UpdateCommentAsync(bookId, userId, "A reader's note", default);
-        Assert.Contains("SET item.comment = $p2", db.Last!.Text);
-        Assert.Equal("A reader's note", db.Last.Parameters["p2"]);
+        Assert.Contains("SET rel.comment = $value", db.Commands[^1].Text);
+        Assert.Equal("A reader's note", db.Commands[^1].Parameters["value"]);
 
         await repository.UpdateRatingAsync(bookId, userId, null, default);
-        Assert.Contains("SET item.rating = $p2", db.Last!.Text);
-        Assert.Null(db.Last.Parameters["p2"]);
+        Assert.Contains("SET rel.rating = $value", db.Commands[^1].Text);
+        Assert.Null(db.Commands[^1].Parameters["value"]);
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             repository.UpdateRatingAsync(bookId, userId, 6, default)
         );
@@ -172,98 +103,105 @@ public sealed class GraphTests
     [Fact]
     public async Task LibraryHardDeletesOnlyMatchOwnedItems()
     {
-        var db = new Capture();
-        var repository = new LibraryRepository(db, TimeProvider.System);
+        var db = new GraphTestExecutor();
+        var repository = new LibraryRepository(db);
         Guid userId = Guid.NewGuid();
         const string bookId = "provider-id";
 
         Assert.Null(await repository.GetLibraryItemAsync(bookId, userId, default));
-        Assert.EndsWith("AND item.bookId = $p1 RETURN item LIMIT 2", db.Last!.Text);
+        Assert.EndsWith("AND item.bookId = $bookId RETURN item, properties(rel) AS userData LIMIT 2", db.Commands[^1].Text);
 
         await repository.RemoveFromLibraryAsync(bookId, userId, default);
-        Assert.EndsWith("AND item.bookId = $p1 DETACH DELETE item RETURN 1", db.Last!.Text);
-        Assert.Equal(userId.ToString(), db.Last.Parameters["p0"]);
-        Assert.Equal(bookId, db.Last.Parameters["p1"]);
+        Assert.EndsWith("AND item.bookId = $bookId DELETE rel WITH item OPTIONAL MATCH (:User)-[remaining:HAS_IN_LIBRARY]->(item) WITH item, count(remaining) AS readers WHERE readers = 0 DELETE item", db.Commands[^1].Text);
+        Assert.Equal(userId.ToString(), db.Commands[^1].Parameters["userId"]);
+        Assert.Equal(bookId, db.Commands[^1].Parameters["bookId"]);
         await repository.RemoveAllFromUserLibraryAsync(userId, default);
         Assert.Equal(
-            "MATCH (u:User)-[:HAS_IN_LIBRARY]->(item:LibraryItem) WHERE u.id = $p0 DETACH DELETE item RETURN 1",
-            db.Last!.Text
+            "MATCH (u:User)-[rel:HAS_IN_LIBRARY]->(item:LibraryItem) WHERE u.id = $userId DELETE rel WITH item OPTIONAL MATCH (:User)-[remaining:HAS_IN_LIBRARY]->(item) WITH item, count(remaining) AS readers WHERE readers = 0 DELETE item",
+            db.Commands[^1].Text
         );
-        Assert.True(db.Last.Write);
+        Assert.True(db.Commands[^1].Write);
     }
 
     /// <summary>Checks that the upsert uses one command and cannot create an orphan entry.</summary>
     [Fact]
-    public async Task LibraryUpsertMatchesOwnerBeforeMergingItem()
+    public async Task LibraryUpsertSharesTheBookAndReplacesOnlyTheOwnersData()
     {
-        var db = new Capture();
-        var repository = new LibraryRepository(db, TimeProvider.System);
+        var db = new GraphTestExecutor();
+        var repository = new LibraryRepository(db);
         var item = new LibraryItem
         {
             BookId = "provider-id",
-            IsHidden = false,
             TotalPages = 250,
             Authors = ["An author"],
         };
         Guid owner = Guid.NewGuid();
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            repository.AddToLibraryAsync(item, owner, default)
+            repository.AddToLibraryAsync(item, new() { IsHidden = true, Rating = 4 }, owner, default)
         );
 
-        GraphCommand query = db.Last!;
+        GraphCommand query = db.Commands[^1];
         Assert.True(query.Write);
-        Assert.Equal(
-            [new GraphKey("User", owner), new GraphKey("LibraryItem", item.Id)],
-            query.Keys
-        );
-        Assert.StartsWith(
-            "MATCH (a:User {id:$sourceId}) MERGE (a)-[:HAS_IN_LIBRARY]->(n:LibraryItem {id:$id})",
-            query.Text
-        );
-        Assert.Contains("coalesce(n.createdAt, $now)", query.Text);
-        var props = Assert.IsType<Dictionary<string, object>>(query.Parameters["props"]);
-        Assert.Equal(item.Id.ToString(), props["id"]);
-        Assert.Equal(item.Authors, props["authors"]);
-        Assert.False(props.ContainsKey("createdAt"));
+        Assert.StartsWith("MATCH (u:User {id: $userId})", query.Text);
+        Assert.Contains("MERGE (item:LibraryItem {bookId: $bookId})", query.Text);
+        Assert.Contains("ON CREATE SET item = $book", query.Text);
+        Assert.Contains("MERGE (u)-[rel:HAS_IN_LIBRARY]->(item)", query.Text);
+        Assert.Contains("coalesce(rel.createdAt, $now)", query.Text);
+        Assert.Contains("coalesce(rel.id, $relId)", query.Text);
+        Assert.Contains("SET rel = $data", query.Text);
+        var book = Assert.IsType<Dictionary<string, object>>(query.Parameters["book"]);
+        Assert.Equal(item.Id.ToString(), book["id"]);
+        Assert.Equal(item.BookId, query.Parameters["bookId"]);
+        Assert.Equal(item.Authors, book["authors"]);
+        Assert.DoesNotContain("isHidden", book.Keys);
+        var data = Assert.IsType<Dictionary<string, object>>(query.Parameters["data"]);
+        Assert.Equal(true, data["isHidden"]);
+        Assert.Equal(4, data["rating"]);
+        Assert.DoesNotContain("name", data.Keys);
+        Assert.DoesNotContain("bookId", data.Keys);
     }
 
     [Fact]
-    public async Task ReadersShareAndWritersWait()
+    public async Task RepeatedAddsUseOnlyBookIdAndTheTwoEndpointsAsMergeKeys()
     {
-        var locks = new ObjectLockManager();
-        var a = new GraphKey("User", Guid.NewGuid());
-        using var first = await locks.AcquireAsync([a], false, default);
-        using var second = await locks.AcquireAsync([a], false, default);
-        var writer = locks.AcquireAsync([a], true, default);
-        var next = locks.AcquireAsync([a], false, default);
-        first.Dispose();
-        Assert.False(writer.IsCompleted);
-        second.Dispose();
-        using var lease = await writer;
-        Assert.False(next.IsCompleted);
-        using var independent = await locks.AcquireAsync(
-            [new("User", Guid.NewGuid())],
-            true,
-            default
-        );
-        lease.Dispose();
-        (await next).Dispose();
+        var db = new GraphTestExecutor(GraphTestExecutor.Row("createdAt", 123L));
+        var repository = new LibraryRepository(db);
+        var owner = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        foreach (var reader in new[] { owner, owner, other })
+        {
+            await repository.AddToLibraryAsync(
+                new() { BookId = "edition" }, new() { Comment = reader.ToString() }, reader, default);
+        }
+
+        Assert.Equal([owner.ToString(), owner.ToString(), other.ToString()],
+            db.Commands.Select(command => (string)command.Parameters["userId"]));
+        Assert.All(db.Commands, command =>
+        {
+            Assert.Equal("edition", command.Parameters["bookId"]);
+            Assert.Contains("MERGE (item:LibraryItem {bookId: $bookId})", command.Text);
+            Assert.Contains("MERGE (u)-[rel:HAS_IN_LIBRARY]->(item)", command.Text);
+            Assert.Equal(command.Parameters["userId"],
+                Assert.IsType<Dictionary<string, object>>(command.Parameters["data"])["comment"]);
+        });
     }
 
-    [Fact]
-    public async Task CancelledMultiLockDoesNotBlockLaterReads()
+    [Theory]
+    [InlineData("createdAt", true, "rel.createdAt ASC")]
+    [InlineData("updatedAt", false, "rel.updatedAt DESC")]
+    [InlineData("title", true, "item.title ASC")]
+    [InlineData("unknown", false, "rel.createdAt DESC")]
+    public async Task SortsLibraryByAllowedField(string field, bool ascending, string expected)
     {
-        var locks = new ObjectLockManager();
-        var a = new GraphKey("User", Guid.NewGuid());
-        var b = new GraphKey("Book", Guid.NewGuid());
-        using var first = await locks.AcquireAsync([a], true, default);
-        using var cts = new CancellationTokenSource();
-        var both = locks.AcquireAsync([b, a], true, cts.Token);
-        var scan = locks.AcquireAsync([new("Book")], false, default);
-        Assert.False(scan.IsCompleted);
-        cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => both);
-        (await scan).Dispose();
+        GraphTestExecutor db = new();
+        ILibraryRepository repository = new LibraryRepository(db);
+
+        await repository.GetLibraryItemsAsync(default, Guid.NewGuid(), field, ascending);
+
+        Assert.EndsWith(
+            $"ORDER BY {expected}, item.bookId ASC",
+            Assert.Single(db.Commands).Text
+        );
     }
 }

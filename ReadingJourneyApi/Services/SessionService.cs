@@ -40,8 +40,9 @@ public sealed class SessionService(
             Limit = limit,
             ExpiresAt = options.Value.Deadline(now, remember, limit)
         };
+        UserSettingsDto preferences = await users.Settings(user.Id, ct);
         await sessions.CreateAsync(s, ct);
-        return tokens.Issue(user, s, raw);
+        return tokens.Issue(user, s, raw, preferences);
     }
 
     public async Task<Grant?> Renew(string? raw, Guid? sid, bool check, CancellationToken ct)
@@ -64,14 +65,15 @@ public sealed class SessionService(
             return null;
         }
 
+        UserSettingsDto? preferences = check ? await users.Settings(user.Id, ct) : null;
         if (check && !s.Remember && sid == s.Id)
         {
-            return new(new("authenticated", user));
+            return new(new("authenticated", user, preferences));
         }
 
         string replacement = Secrets.Token();
         Session? updated = await sessions.Rotate(hash, Secrets.Hash(replacement), options.Value.Deadline(clock.At(), s.Remember, s.Limit), ct);
-        return updated == null ? null : tokens.Issue(user, updated, replacement);
+        return updated == null ? null : tokens.Issue(user, updated, replacement, preferences);
     }
 
     public Task Logout(string? raw, Guid? sid, CancellationToken ct)

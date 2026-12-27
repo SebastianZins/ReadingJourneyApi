@@ -16,11 +16,11 @@ public static class BookSearchQueryMapping
             Publisher: query.Publisher,
             Subject: query.Subject,
             Isbn: query.Isbn,
-            Issn: query.Issn,
-            NegateTitle: query.NegateTitle ?? false,
-            NegateAuthor: query.NegateAuthor ?? false,
-            NegatePublisher: query.NegatePublisher ?? false,
-            NegateSubject: query.NegateSubject ?? false
-        );
+            Issn: query.Issn
+        )
+        {
+            OrderBy = query.OrderBy,
+            OrderAscending = query.OrderAscending,
+        };
     }
 }

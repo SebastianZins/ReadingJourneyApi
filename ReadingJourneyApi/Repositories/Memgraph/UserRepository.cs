@@ -12,11 +12,17 @@ public sealed class UserRepository(IGraphExecutor db, TimeProvider clock)
     /// <summary>Finds the graph user with the given email address.</summary>
     public async Task<User?> ByMail(string mail, CancellationToken ct)
     {
-        return await Client.Match<User>("u").Where(u => u.Mail == mail).Return().SingleOrDefaultAsync(ct);
+        return await Client
+            .Cypher.Match("(u:User)")
+            .Where("u.mail = $mail")
+            .Return<User>("u")
+            .WithParams(new { mail })
+            .Limit(2)
+            .SingleOrDefaultAsync(ct);
     }
 
     public async Task Check(CancellationToken ct)
     {
-        await Executor.Run(new("RETURN 1", [], [new("Health")]), _ => true, ct);
+        await Executor.Run(new("RETURN 1", []), _ => true, ct);
     }
 }

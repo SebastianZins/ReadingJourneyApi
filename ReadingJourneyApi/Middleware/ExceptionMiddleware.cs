@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ReadingJourneyApi.Database.Memgraph;
 using ReadingJourneyApi.Helpers;
 
 namespace ReadingJourneyApi.Middleware;
@@ -26,7 +27,7 @@ public sealed class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionM
             int status = ex switch
             {
                 BadHttpRequestException bad => bad.StatusCode,
-                TimeoutException => StatusCodes.Status503ServiceUnavailable,
+                TimeoutException or GraphConflictException => StatusCodes.Status503ServiceUnavailable,
                 _ => StatusCodes.Status500InternalServerError
             };
             logger.LogError("HTTP {Method} {Route} failed ({StatusCode}, started={Started}) [{TraceId}]\n{StackTrace}",

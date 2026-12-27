@@ -16,26 +16,10 @@ public sealed class GoogleBooksApi(HttpClient httpClient, IOptions<GoogleBooksAp
         string? subject,
         string? isbn,
         string? issn,
-        bool negateTitle = false,
-        bool negateAuthor = false,
-        bool negatePublisher = false,
-        bool negateSubject = false,
         CancellationToken ct = default
     )
     {
-        string query = CreateQuery(
-            search,
-            title,
-            author,
-            publisher,
-            subject,
-            isbn,
-            issn,
-            negateTitle,
-            negateAuthor,
-            negatePublisher,
-            negateSubject
-        );
+        string query = CreateQuery(search, title, author, publisher, subject, isbn, issn);
 
         ArgumentException.ThrowIfNullOrWhiteSpace(query);
 
@@ -84,11 +68,7 @@ public sealed class GoogleBooksApi(HttpClient httpClient, IOptions<GoogleBooksAp
         string? publisher,
         string? subject,
         string? isbn,
-        string? issn,
-        bool negateTitle = false,
-        bool negateAuthor = false,
-        bool negatePublisher = false,
-        bool negateSubject = false
+        string? issn
     )
     {
         List<string> queries = [];
@@ -100,26 +80,22 @@ public sealed class GoogleBooksApi(HttpClient httpClient, IOptions<GoogleBooksAp
 
         if (!string.IsNullOrWhiteSpace(title))
         {
-            string negatePrefix = negateTitle ? "-" : "";
-            queries.Add($"{negatePrefix}intitle:'{title}'");
+            queries.Add($"intitle:'{title}'");
         }
 
         if (!string.IsNullOrWhiteSpace(author))
         {
-            string negatePrefix = negateAuthor ? "-" : "";
-            queries.Add($"{negatePrefix}inauthor:'{author}'");
+            queries.Add($"inauthor:'{author}'");
         }
 
         if (!string.IsNullOrWhiteSpace(publisher))
         {
-            string negatePrefix = negatePublisher ? "-" : "";
-            queries.Add($"{negatePrefix}inpublisher:'{publisher}'");
+            queries.Add($"inpublisher:'{publisher}'");
         }
 
         if (!string.IsNullOrWhiteSpace(subject))
         {
-            string negatePrefix = negateSubject ? "-" : "";
-            queries.Add($"{negatePrefix}subject:'{subject}'");
+            queries.Add($"subject:'{subject}'");
         }
 
         if (!string.IsNullOrWhiteSpace(isbn))

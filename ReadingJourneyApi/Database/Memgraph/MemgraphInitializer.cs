@@ -15,7 +15,9 @@ public sealed class MemgraphInitializer(IDriver driver) : IGraphInitializer
  "CREATE INDEX ON :User(id)",
  "CREATE INDEX ON :User(mail)",
  "CREATE CONSTRAINT ON (item:LibraryItem) ASSERT item.id IS UNIQUE",
- "CREATE INDEX ON :LibraryItem(id)"})
+ "CREATE INDEX ON :LibraryItem(id)",
+ "CREATE CONSTRAINT ON (item:LibraryItem) ASSERT item.bookId IS UNIQUE",
+ "CREATE INDEX ON :LibraryItem(bookId)"})
         {
             ct.ThrowIfCancellationRequested();
             await (await session.RunAsync(statement)).ConsumeAsync();

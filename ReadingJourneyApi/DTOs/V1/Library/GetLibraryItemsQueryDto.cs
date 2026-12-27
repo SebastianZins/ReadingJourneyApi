@@ -1,10 +1,18 @@
-﻿namespace ReadingJourneyApi.DTOs.V1.Library;
+using ReadingJourneyApi.Enums;
+
+namespace ReadingJourneyApi.DTOs.V1.Library;
 
 public sealed record GetLibraryItemsQueryDto(
-    List<string>? ids = null,
-    bool orderAscending = true,
     string orderBy = "createdAt",
-    int skip = 0,
-    int limit = 20,
-    string? search = null
+    bool orderAscending = true,
+    List<string>? ids = null,
+    string? search = null,
+    string? language = null,
+    string? title = null,
+    string? author = null,
+    string? publisher = null,
+    string? subject = null,
+    string? isbn = null,
+    string? issn = null,
+    EReadingStatus? status = null
 );

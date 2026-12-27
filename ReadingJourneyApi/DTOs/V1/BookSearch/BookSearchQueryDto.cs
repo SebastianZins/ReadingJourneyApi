@@ -10,8 +10,6 @@ public sealed record BookSearchQueryDto(
     string? Subject,
     string? Isbn,
     string? Issn,
-    bool? NegateTitle,
-    bool? NegateAuthor,
-    bool? NegatePublisher,
-    bool? NegateSubject
+    string? OrderBy = null,
+    bool OrderAscending = true
 );

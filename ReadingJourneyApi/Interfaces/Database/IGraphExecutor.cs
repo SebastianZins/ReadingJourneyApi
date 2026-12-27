@@ -12,6 +12,5 @@ public interface IGraphExecutor
 public sealed record GraphCommand(
     string Text,
     Dictionary<string, object> Parameters,
-    GraphKey[] Keys,
     bool Write = false
 );

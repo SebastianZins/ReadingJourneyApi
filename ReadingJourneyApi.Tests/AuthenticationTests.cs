@@ -10,6 +10,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using ReadingJourneyApi.Configuration;
+using ReadingJourneyApi.DTOs.V1.User;
+using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.DTOs.V1.Auth;
 using ReadingJourneyApi.Database.MongoDB;
 using ReadingJourneyApi.Helpers;
@@ -71,9 +73,65 @@ public class AuthenticationTests : IDisposable
         var login = await Login();
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var profile = (await login.Content.ReadFromJsonAsync<AuthResponseDto>())!.User!;
+        var settings = await database.GetCollection<UserSettings>("userSettings").Find(_ => true).SingleAsync();
+        Assert.Equal(profile.Id, settings.UserId);
+        Assert.Equal(BookView.Card, settings.BookView);
+        Assert.Equal(Theme.Dark, settings.Theme);
         Assert.Equal("Alex", profile.Name);
         Assert.Equal("a@example.org", profile.Mail);
         Assert.False(profile.MfaActive);
+    }
+
+    [Fact]
+    public async Task SettingsArePrivateValidatedAndRestoredAcrossSessions()
+    {
+        await Seed();
+        const string path = "/api/v1/users/me/settings";
+        var change = new { bookView = BookView.List };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PatchAsJsonAsync(path, change)).StatusCode);
+        await store.Create("Alex", "a@example.org", Password, null);
+        await store.Create("Other", "other@example.org", Password, null);
+        var login = (await (await Login()).Content.ReadFromJsonAsync<AuthResponseDto>())!;
+        Assert.Equal(new UserSettingsDto(BookView.Card, Theme.Dark), login.Settings);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(path, change)).StatusCode);
+        var light = new { theme = Theme.Light };
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchAsJsonAsync(path, light)).StatusCode);
+        foreach (object invalid in new object[] { new { }, new { theme = -1 }, new { bookView = 3 } })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync(path, invalid)).StatusCode);
+        }
+
+        UserSettingsDto expected = new(BookView.List, Theme.Light);
+        var check = await (await Post("check")).Content.ReadFromJsonAsync<AuthResponseDto>();
+        Assert.Equal(expected, check!.Settings);
+        await Post("logout");
+        var restored = await (await Login(true)).Content.ReadFromJsonAsync<AuthResponseDto>();
+        Assert.Equal(expected, restored!.Settings);
+        var renewed = await (await Post("check")).Content.ReadFromJsonAsync<AuthResponseDto>();
+        Assert.Equal(expected, renewed!.Settings);
+        var data = database.GetCollection<UserSettings>("userSettings");
+        Assert.Equal(2, await data.CountDocumentsAsync(_ => true));
+        Guid id = login.User!.Id;
+        var other = await data.Find(x => x.UserId != id).SingleAsync();
+        Assert.Equal(BookView.Card, other.BookView);
+        Assert.Equal(Theme.Dark, other.Theme);
+    }
+
+    [Fact]
+    public async Task MissingSettingsFallBackAndFirstChangeCreatesCompleteDocument()
+    {
+        await Seed();
+        await store.Create("Alex", "a@example.org", Password, null);
+        var data = database.GetCollection<UserSettings>("userSettings");
+        await data.DeleteManyAsync(_ => true);
+        var login = await (await Login()).Content.ReadFromJsonAsync<AuthResponseDto>();
+        Assert.Equal(new UserSettingsDto(BookView.Card, Theme.Dark), login!.Settings);
+        var result = await client.PatchAsJsonAsync("/api/v1/users/me/settings", new { bookView = BookView.Grid });
+        Assert.Equal(HttpStatusCode.NoContent, result.StatusCode);
+        var saved = await data.Find(_ => true).SingleAsync();
+        Assert.Equal(login.User!.Id, saved.UserId);
+        Assert.Equal(BookView.Grid, saved.BookView);
+        Assert.Equal(Theme.Dark, saved.Theme);
     }
 
     [Fact]
@@ -132,6 +190,8 @@ public class AuthenticationTests : IDisposable
         await Login();
         var r = await Post("mfa/verify", new { code });
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var verified = await r.Content.ReadFromJsonAsync<AuthResponseDto>();
+        Assert.Equal(new UserSettingsDto(BookView.Card, Theme.Dark), verified!.Settings);
         Assert.DoesNotContain("expires=", r.Headers.GetValues("Set-Cookie").Last(h => h.StartsWith(AuthCookies.Refresh + "=")));
         await Post("logout"); await Login();
         Assert.Equal(HttpStatusCode.Unauthorized, (await Post("mfa/verify", new { code })).StatusCode);

@@ -37,7 +37,7 @@ public class MemgraphRepositoryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ByIdReturnsMappedNodeOrNullAndUsesAnIdReadLock(bool found)
+    public async Task ByIdReturnsMappedNodeOrNull(bool found)
     {
         Guid id = Guid.NewGuid();
         IRecord row = GraphTestExecutor.NodeRow(
@@ -47,7 +47,6 @@ public class MemgraphRepositoryTests
                 ["id"] = id.ToString("D"),
                 ["bookId"] = "provider-id",
                 ["title"] = "A reader's edition",
-                ["isHidden"] = false,
                 ["totalPages"] = 250L,
                 ["authors"] = new List<object> { "First author", "Second author" },
                 ["createdAt"] = OriginalTime,
@@ -78,9 +77,8 @@ public class MemgraphRepositoryTests
         }
 
         GraphCommand command = Assert.Single(executor.Commands);
-        Assert.Equal("MATCH (n:LibraryItem) WHERE n.id = $p0 RETURN n LIMIT 2", command.Text);
+        Assert.Equal("MATCH (n:LibraryItem) WHERE n.id = $id RETURN n LIMIT 2", command.Text);
         Assert.Equal(id.ToString("D"), Assert.Single(command.Parameters).Value);
-        Assert.Equal(new GraphKey("LibraryItem", id), Assert.Single(command.Keys));
         Assert.False(command.Write);
         Assert.Equal(cancellation.Token, executor.LastToken);
     }
@@ -111,7 +109,6 @@ public class MemgraphRepositoryTests
         Assert.Equal(CurrentTime, item.CreatedAt);
         Assert.Equal(CurrentTime, item.UpdatedAt);
         Assert.True(command.Write);
-        Assert.Equal(new GraphKey("LibraryItem", item.Id), Assert.Single(command.Keys));
         Assert.Equal(cancellation.Token, executor.LastToken);
     }
 
@@ -140,7 +137,6 @@ public class MemgraphRepositoryTests
         Assert.Equal(OriginalTime, item.CreatedAt);
         Assert.Equal(CurrentTime, item.UpdatedAt);
         Assert.True(command.Write);
-        Assert.Equal(new GraphKey("LibraryItem", item.Id), Assert.Single(command.Keys));
     }
 
     [Theory]
@@ -159,7 +155,6 @@ public class MemgraphRepositoryTests
         Assert.Equal("MATCH (n:LibraryItem {id:$id}) DELETE n RETURN 1", command.Text);
         Assert.Equal(id.ToString("D"), Assert.Single(command.Parameters).Value);
         Assert.True(command.Write);
-        Assert.Equal(new GraphKey("LibraryItem", id), Assert.Single(command.Keys));
     }
 
     [Theory]
@@ -195,7 +190,6 @@ public class MemgraphRepositoryTests
         }
 
         Assert.True(command.Write);
-        Assert.Equal([new GraphKey("LibraryItem", from), new GraphKey("User", to)], command.Keys);
     }
 
     [Theory]
@@ -227,10 +221,6 @@ public class MemgraphRepositoryTests
         Assert.Equal(persistedTime, item.CreatedAt);
         Assert.Equal(CurrentTime, item.UpdatedAt);
         Assert.True(command.Write);
-        Assert.Equal(
-            [new GraphKey("User", ownerId), new GraphKey("LibraryItem", item.Id)],
-            command.Keys
-        );
     }
 
     [Fact]
@@ -256,7 +246,6 @@ public class MemgraphRepositoryTests
         {
             BookId = "provider-id",
             Title = "A reader's edition",
-            IsHidden = false,
             TotalPages = 250,
             Authors = ["An author"],
             CreatedAt = OriginalTime,

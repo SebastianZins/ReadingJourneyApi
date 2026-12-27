@@ -54,16 +54,61 @@ Die Account-Variablen anschließend aus der Umgebung entfernen. Der Befehl erzeu
 
 ## Architektur und Umstieg auf v1
 
-Program.cs lädt Startup.cs. Extensions konfigurieren Dienste und Sicherheitsregeln. Die Controller unter Controllers/V1 übersetzen HTTP in Service-Aufrufe und geben DTOs aus. Repositories kapseln die Persistenz. Database enthält Verbindungen, Schema-Initialisierung, Cypher-Builder und Sperren.
+Program.cs lädt Startup.cs. Extensions konfigurieren Dienste und Sicherheitsregeln. Die Controller unter Controllers/V1 übersetzen HTTP in Service-Aufrufe und geben DTOs aus. Repositories kapseln die Persistenz. Database enthält Verbindungen, Schema-Initialisierung, Cypher-Builder und Transaktionen.
 
 Alle fachlichen Zeitwerte sind UTC-Unix-Millisekunden. MongoDB verwendet zusätzlich purgeAt als BSON Date für TTL. Neue IDs sind UUIDv7, in MongoDB als _id vom Subtyp 4 und in Memgraph als id im D-Format. Nur Hard Delete. Bestehende Prototypdaten müssen getrennt migriert werden. Bei erkannten String-IDs in den vier aktuellen Mongo-Collections stoppt der Start. Keine automatische Konvertierung. Vor dem Umstieg beide Systeme sichern, alte Anmeldungen widerrufen, alte Cookies löschen und das Mapping von User-IDs und MFA-Daten prüfen.
 
 POST /api/v1/auth/password erwartet currentPassword und newPassword sowie eine gültige Sitzung und XSRF. Bei Erfolg liefert die API 204 und widerruft die bisherigen Sitzungen. Password__HistoryCount legt die Zahl früherer Hashes fest (Standard 5). Die App bietet dafür noch kein Formular.
 
-Der Memgraph-Executor reserviert betroffene IDs innerhalb eines Prozesses bis zum Abschluss der Transaktion. Ohne eindeutige ID gilt die Reservierung für das Label. Mehrere Instanzen und direkte Datenbankzugriffe benötigen eine eigene Koordinationsstrategie. Tests prüfen das generierte Cypher und die Sperren lokal. Ein echter Memgraph-Test bleibt erforderlich.
+Memgraph koordiniert parallele Zugriffe im transaktionalen Betrieb. Der Executor öffnet pro Versuch eine Sitzung und eine Transaktion. Bei vorübergehenden Fehlern vor dem Commit oder explizit abgewiesenen Schreibkonflikten folgen maximal zwei Wiederholungen mit zufällig gestaffelter Pause. Bleibt der Konflikt bestehen, antwortet die API mit HTTP 503. Ein unklarer Commit wird nicht wiederholt. Bei einem konkurrierenden Erstimport wiederholt das LibraryRepository den MERGE einmal, falls Memgraph den Commit ausdrücklich wegen des Unique-Constraints auf LibraryItem.bookId abweist.
 
 ## Fehlerdiagnose
 
 Die API schreibt über ILogger auf die Konsole und bei angehängtem Debugger in die Debug-Ausgabe. Bei HTTP-Fehlern den Antwortheader X-Trace-Id im Netzwerk-Tab mit der Trace-ID im Log abgleichen. Ausnahmen enthalten Typ und Stacktrace einschließlich innerer Ausnahmen. Die eigene Protokollierung lässt rohe Exception-Texte, Request-Inhalte, Querystrings und Cookie-Werte aus. Normale 4xx- und 5xx-Antworten ohne Ausnahme erhalten Status, Methode, Routenvorlage und Dauer.
 
 POST /api/v1/auth/register ist anonym und benötigt XSRF. Bei unerwartetem 401 den laufenden API-Build prüfen. Ein älterer Stand hat unbekannte Routen über die Fallback-Policy mit 401 beantwortet. Mit gültigem XSRF liefert ein unbekannter Pfad jetzt 404. Ein 401 auf /api/v1/auth/check ohne aktive Sitzung ist erwartbar.
+
+## Memgraph mit dem Fluent-Client abfragen
+
+`GraphClient` ist über Dependency Injection verfügbar. Jede Abfrage startet mit `client.Cypher`. Die Methoden geben jeweils eine neue Abfrage zurück. Bei optionalen Filtern das Ergebnis wieder zuweisen.
+
+```csharp
+CypherQuery<IRecord> query = client
+    .Cypher.Match("(u:User)-[rel:HAS_IN_LIBRARY]->(item:LibraryItem)")
+    .Where("u.id = $userId")
+    .WithParam("userId", userId);
+
+var entry = await query
+    .AndWhere("item.bookId = $bookId")
+    .With("item, properties(rel) AS userData")
+    .Return((item, userData) => Tuple.Create(item.As<LibraryItem>(), userData.As<HasInLibrary>()))
+    .WithParams(new { bookId })
+    .Limit(2)
+    .SingleOrDefaultAsync(ct);
+
+var total = await query.Return<long>("count(item)").SingleAsync(ct);
+var progress = await query
+    .Return("item.title AS title, rel.readPages AS pages",
+        row => new { Title = row.Read<string>("title"), Pages = row.Read<int>("pages") })
+    .OrderBy("pages DESC, title ASC")
+    .ToListAsync(ct);
+```
+
+Die Lambda-Kurzform übernimmt ein bis drei Parameternamen als vorhandene Cypher-Aliase. Der Lambda-Rumpf läuft lokal. Für beliebig viele Spalten, Ausdrücke oder Aggregationen gibt es `Return("...", row => ...)`. Ohne Mapper liefert `Return("...")` die Treiber-Records. `Return<T>("...")` erwartet eine Spalte. `ResultsAsync` startet bei jedem Zugriff eine Ausführung, `ToListAsync(ct)` akzeptiert zusätzlich einen CancellationToken. `Build()` liefert den Befehl für Tests.
+
+```csharp
+await query.AndWhere("item.bookId = $bookId")
+    .Set("rel.comment = $comment, rel.updatedAt = $now")
+    .WithParams(new { bookId, comment, now })
+    .ExecuteWithoutResultsAsync(ct);
+```
+
+Cypher-Fragmente stammen aus dem Code. Benutzereingaben mit `WithParam` oder `WithParams` binden und Sortierfelder über eine feste Auswahl zuordnen. `Raw` ergänzt freie Klauseln oder eine komplette Abfrage. Für `Raw` und `Call` gilt standardmäßig Schreibzugriff. Bei reinen Leseoperationen `write: false` angeben. Ergebnis-Mapper müssen wiederholbar sein, da sie bei einem Transaktionskonflikt erneut aufgerufen werden können.
+
+### Datenmodell der Bibliothek
+
+Listen verwenden das Hinzufügedatum der persönlichen Beziehung. Nur die Richtung wird über `orderAscending` gewählt (Standard aufsteigend). Bei Gleichstand entscheidet `item.bookId` aufsteigend.
+
+`bookId` ist die eindeutige Anbieterkennung des gemeinsamen LibraryItem. Pro Nutzer und Buch wird eine HAS_IN_LIBRARY-Kante per MERGE angelegt oder wiederverwendet. MongoDB speichert mehrere Lesesitzungen pro Paar aus userId und bookId. Die UUID der Sitzung identifiziert die einzelne Sitzung.
+
+Vor einem Update von alten Datenbeständen persönliche Felder auf Kanten übertragen und doppelte Bücher sowie doppelte Nutzer-Buch-Kanten prüfen. Der Initializer setzt einen Unique-Constraint auf LibraryItem.bookId. Es erfolgt keine automatische Datenmigration.

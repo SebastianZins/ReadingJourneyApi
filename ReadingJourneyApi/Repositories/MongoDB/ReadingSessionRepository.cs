@@ -9,17 +9,51 @@ namespace ReadingJourneyApi.Repositories.MongoDB
         : MongoRepository<ReadingSession>(db, "readingSessions", clock),
             IReadingSessionRepository
     {
+        private readonly IMongoCollection<ReadingCycle> cycles = db.Collection<ReadingCycle>("readingCycles");
+
+        /// <inheritdoc/>
+        public async Task<Dictionary<string, long>> LastReadByBookAsync(
+            Guid userId,
+            CancellationToken ct
+        )
+        {
+            // Use one row per cycle. Only open and pre-cycle sessions need the raw history.
+            var completed = await cycles
+                .Aggregate()
+                .Match(cycle => cycle.UserId == userId && cycle.LastRead != null)
+                .Group(
+                    cycle => cycle.BookId,
+                    group => new { BookId = group.Key, LastRead = group.Max(cycle => cycle.LastRead) }
+                )
+                .ToListAsync(ct);
+            var times = await Data
+                .Aggregate()
+                .Match(session => session.UserId == userId && (session.CycleId == null || session.SessionEnd == null))
+                .Group(
+                    session => session.BookId,
+                    group => new
+                    {
+                        BookId = group.Key,
+                        LastRead = group.Max(session => session.SessionEnd ?? session.SessionStart),
+                    }
+                )
+                .ToListAsync(ct);
+            Dictionary<string, long> result = times.ToDictionary(entry => entry.BookId, entry => entry.LastRead);
+            foreach (var time in completed)
+                result[time.BookId] = Math.Max(result.GetValueOrDefault(time.BookId), time.LastRead!.Value);
+            return result;
+        }
+
         /// <inheritdoc/>
         public async Task<List<ReadingSession>> GetSessionsAsync(
             CancellationToken ct,
             Guid userId,
-            Guid? bookId,
+            string? bookId,
             string orderBy,
             bool orderAscending,
             int skip,
             int limit,
-            bool onlyRunning,
-            bool onlyPaused
+            bool onlyRunning
         )
         {
             FilterDefinitionBuilder<ReadingSession> filterBuilder =
@@ -37,13 +71,9 @@ namespace ReadingJourneyApi.Repositories.MongoDB
                 filters.Add(filterBuilder.Eq(x => x.BookId, bookId));
             }
 
-            if (onlyRunning || onlyPaused)
+            if (onlyRunning)
             {
                 filters.Add(filterBuilder.Eq(x => x.SessionEnd, null));
-                if (onlyPaused)
-                {
-                    filters.Add(filterBuilder.Eq(x => x.IsPaused, true));
-                }
             }
 
             List<ReadingSession> sessions = await PageSorted(
@@ -91,7 +121,11 @@ namespace ReadingJourneyApi.Repositories.MongoDB
         }
 
         /// <inheritdoc/>
-        public async Task DeleteAllBookSessionsAsync(CancellationToken ct, Guid userId, Guid bookId)
+        public async Task DeleteAllBookSessionsAsync(
+            CancellationToken ct,
+            Guid userId,
+            string bookId
+        )
         {
             FilterDefinitionBuilder<ReadingSession> filterBuilder =
                 new FilterDefinitionBuilder<ReadingSession>();
@@ -121,12 +155,12 @@ namespace ReadingJourneyApi.Repositories.MongoDB
         )
         {
             long original = session.UpdatedAt;
-            UpdateDefinition<ReadingSession> update = Builders<ReadingSession>.Update
-                .Set(x => x.SessionStart, session.SessionStart)
+            UpdateDefinition<ReadingSession> update = Builders<ReadingSession>
+                .Update.Set(x => x.SessionStart, session.SessionStart)
                 .Set(x => x.SessionStartPage, session.SessionStartPage)
                 .Set(x => x.SessionEnd, session.SessionEnd)
                 .Set(x => x.SessionEndPage, session.SessionEndPage)
-                .Set(x => x.IsPaused, session.IsPaused)
+                .Set(x => x.PagesRead, session.PagesRead)
                 .Set(x => x.UpdatedAt, Math.Max(Now, original + 1));
 
             UpdateResult result = await Data.UpdateOneAsync(

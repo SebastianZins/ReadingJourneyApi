@@ -18,24 +18,27 @@ public static class ReadingSessionMapping
             session.SessionStartPage,
             session.SessionEnd,
             session.SessionEndPage,
-            session.IsPaused
+            session.PagesRead,
+            session.CycleId
         );
     }
 
     /// <summary>Maps the HTTP representation for use with an owner- and version-scoped update.</summary>
     public static ReadingSession FromDto(this ReadingSessionDto sessionDto)
     {
-        return new(
-            sessionDto.Id,
-            sessionDto.CreatedAt,
-            sessionDto.UpdatedAt,
-            sessionDto.BookId,
-            sessionDto.UserId,
-            sessionDto.SessionStart,
-            sessionDto.SessionStartPage,
-            sessionDto.SessionEnd,
-            sessionDto.SessionEndPage,
-            sessionDto.IsPaused
-        );
+        return new ReadingSession
+        {
+            Id = sessionDto.Id,
+            UpdatedAt = sessionDto.UpdatedAt,
+            CreatedAt = sessionDto.CreatedAt,
+            UserId = sessionDto.UserId,
+            BookId = sessionDto.BookId,
+            SessionStart = sessionDto.SessionStart,
+            SessionStartPage = sessionDto.SessionStartPage,
+            SessionEnd = sessionDto.SessionEnd,
+            SessionEndPage = sessionDto.SessionEndPage,
+            PagesRead = sessionDto.PagesRead,
+            CycleId = sessionDto.CycleId,
+        };
     }
 }
