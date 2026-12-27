@@ -112,12 +112,12 @@ public sealed class GraphTests
         Assert.EndsWith("AND item.bookId = $bookId RETURN item, properties(rel) AS userData LIMIT 2", db.Commands[^1].Text);
 
         await repository.RemoveFromLibraryAsync(bookId, userId, default);
-        Assert.EndsWith("AND item.bookId = $bookId DELETE rel", db.Commands[^1].Text);
+        Assert.EndsWith("AND item.bookId = $bookId DELETE rel WITH item OPTIONAL MATCH (:User)-[remaining:HAS_IN_LIBRARY]->(item) WITH item, count(remaining) AS readers WHERE readers = 0 DELETE item", db.Commands[^1].Text);
         Assert.Equal(userId.ToString(), db.Commands[^1].Parameters["userId"]);
         Assert.Equal(bookId, db.Commands[^1].Parameters["bookId"]);
         await repository.RemoveAllFromUserLibraryAsync(userId, default);
         Assert.Equal(
-            "MATCH (u:User)-[rel:HAS_IN_LIBRARY]->(item:LibraryItem) WHERE u.id = $userId DELETE rel",
+            "MATCH (u:User)-[rel:HAS_IN_LIBRARY]->(item:LibraryItem) WHERE u.id = $userId DELETE rel WITH item OPTIONAL MATCH (:User)-[remaining:HAS_IN_LIBRARY]->(item) WITH item, count(remaining) AS readers WHERE readers = 0 DELETE item",
             db.Commands[^1].Text
         );
         Assert.True(db.Commands[^1].Write);

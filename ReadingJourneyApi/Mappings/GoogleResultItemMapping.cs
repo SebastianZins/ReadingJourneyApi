@@ -22,7 +22,11 @@ public static class GoogleResultItemMapping
             item.volumeInfo.industryIdentifiers?.Find(i => i.type is "ISBN13" or "ISBN_13")?.identifier,
             item.volumeInfo.categories ?? new List<string>(),
             ThumbnailUrl.Normalize(item.volumeInfo.imageLinks?.smallThumbnail),
-            ThumbnailUrl.Normalize(item.volumeInfo.imageLinks?.thumbnail),
+            ThumbnailUrl.Normalize(item.volumeInfo.imageLinks?.medium)
+                ?? ThumbnailUrl.Normalize(item.volumeInfo.imageLinks?.large)
+                ?? ThumbnailUrl.Normalize(item.volumeInfo.imageLinks?.extraLarge)
+                ?? ThumbnailUrl.Normalize(item.volumeInfo.imageLinks?.small)
+                ?? ThumbnailUrl.Normalize(item.volumeInfo.imageLinks?.thumbnail),
             item.volumeInfo.language,
             item.volumeInfo.maturityRating,
             // User Data

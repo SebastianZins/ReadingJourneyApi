@@ -1,6 +1,7 @@
 using ReadingJourneyApi.DTOs.V1.Library;
 using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.Services;
+using ReadingJourneyApi.Utils;
 
 namespace ReadingJourneyApi.Controllers.V1;
 
@@ -8,9 +9,47 @@ namespace ReadingJourneyApi.Controllers.V1;
 [Authorize]
 [ApiController]
 [Route("api/v{version:apiVersion}/readingSession")]
-public sealed class ReadingSessionController(ReadingSessionService readingSessionService)
-    : ControllerBase
+public sealed class ReadingSessionController(
+    ReadingSessionService readingSessionService,
+    ReadingWorkflow workflow
+) : ControllerBase
 {
+    [HttpGet("summary")]
+    public async Task<IActionResult> Summary([FromQuery] string? bookId, CancellationToken ct) =>
+        Ok(await workflow.SummaryAsync(UserHelper.GetUserId(User), bookId, ct));
+
+    [HttpPost("action")]
+    public async Task<IActionResult> Change([FromBody] ReadingAction command, CancellationToken ct)
+    {
+        Guid user = UserHelper.GetUserId(User);
+        try
+        {
+            await ReadingWorkflow.SerializeAsync(
+                user,
+                () => workflow.ChangeAsync(user, command, CancellationToken.None),
+                ct
+            );
+            return Ok();
+        }
+        catch (ArgumentException)
+        {
+            return BadRequest();
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (ReadingConflict)
+        {
+            return Conflict();
+        }
+        catch (MongoWriteException ex)
+            when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
+        {
+            return Conflict();
+        }
+    }
+
     /// <summary>Returns a filtered page of the caller's reading sessions from the JSON query.</summary>
     [HttpPost]
     public async Task<IActionResult> GetSessionsAsync(
@@ -48,6 +87,9 @@ public sealed class ReadingSessionController(ReadingSessionService readingSessio
         [FromQuery] Guid sessionId
     )
     {
+        ReadingSessionDto? row = await readingSessionService.GetSessionAsync(ct, User, sessionId);
+        if (row?.CycleId != null)
+            return await Change(new("delete", row.BookId, row.Id, row.UpdatedAt), ct);
         await readingSessionService.DeleteSessionAsync(ct, User, sessionId);
         return Ok();
     }
@@ -59,6 +101,20 @@ public sealed class ReadingSessionController(ReadingSessionService readingSessio
         [FromBody] ReadingSessionDto session
     )
     {
+        ReadingSessionDto? row = await readingSessionService.GetSessionAsync(ct, User, session.Id);
+        if (row?.CycleId != null)
+            return await Change(
+                new(
+                    row.SessionEnd == null ? "stop" : "edit",
+                    row.BookId,
+                    row.Id,
+                    session.UpdatedAt,
+                    session.PagesRead,
+                    session.SessionStart,
+                    session.SessionEnd
+                ),
+                ct
+            );
         return (await readingSessionService.UpdateSessionAsync(ct, User, session)) switch
         {
             EUpdateResult.Updated => Ok(),

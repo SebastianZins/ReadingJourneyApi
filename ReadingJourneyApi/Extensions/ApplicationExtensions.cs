@@ -49,6 +49,7 @@ public static class ApplicationExtensions
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<GoogleBooksService>();
         services.AddScoped<ReadingSessionService>();
+        services.AddScoped<ReadingWorkflow>();
         services.AddScoped<LibraryService>();
     }
 }

@@ -18,6 +18,26 @@ public sealed class MongoInitializer(MongoContext db, IMongoDatabase database)
                 throw new InvalidOperationException($"Legacy {name} found. Back up and migrate string IDs before starting v1.");
             }
         }
+        IndexKeysDefinitionBuilder<ReadingSession> keys = Builders<ReadingSession>.IndexKeys;
+        await db.Collection<ReadingSession>("readingSessions").Indexes.CreateManyAsync(
+            [
+                new(keys.Ascending(x => x.UserId), new CreateIndexOptions<ReadingSession>
+                {
+                    Name = "one_active_reader",
+                    Unique = true,
+                    PartialFilterExpression = Builders<ReadingSession>.Filter.Eq(x => x.SessionEnd, null)
+                }),
+                new(keys.Ascending(x => x.UserId).Descending(x => x.SessionStart)),
+                new(keys.Ascending(x => x.UserId).Ascending(x => x.BookId).Descending(x => x.SessionStart)),
+                new(keys.Ascending(x => x.UserId).Ascending(x => x.CycleId)),
+                new(keys.Ascending(x => x.CycleId).Ascending(x => x.SessionStart))
+            ],
+            cancellationToken: ct
+        );
+        await db.Collection<ReadingCycle>("readingCycles").Indexes.CreateOneAsync(
+            new CreateIndexModel<ReadingCycle>(Builders<ReadingCycle>.IndexKeys.Ascending(x => x.UserId).Ascending(x => x.BookId)),
+            cancellationToken: ct
+        );
         await Unique<Credential>("credentials", x => x.UserId, ct);
         await Unique<MfaConfig>("mfaConfigs", x => x.UserId, ct);
         await Unique<Session>("sessions", x => x.RefreshHash, ct);

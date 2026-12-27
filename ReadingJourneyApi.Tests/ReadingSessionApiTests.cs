@@ -24,26 +24,25 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
     private readonly IMongoDatabase database = mongo.CreateDatabase();
 
     [Theory]
-    [InlineData(false, false, 1, 200)]
-    [InlineData(true, false, 0, 300)]
-    [InlineData(false, true, 0, 200)]
+    [InlineData(false, 1, 200)]
+    [InlineData(true, 0, 300)]
     public async Task ListFiltersByOwnerBookAndStateAndAppliesPaging(
-        bool onlyRunning, bool onlyPaused, int skip, long expectedStart
+        bool onlyRunning, int skip, long expectedStart
     )
     {
         await Collection.InsertManyAsync([
             Session(OwnerId, BookId, 300),
-            Session(OwnerId, BookId, 200, paused: true),
-            Session(OwnerId, BookId, 100, end: 150, paused: true),
-            Session(OwnerId, OtherBookId, 500, paused: true),
-            Session(OtherUserId, BookId, 600, paused: true),
+            Session(OwnerId, BookId, 200),
+            Session(OwnerId, BookId, 100, end: 150),
+            Session(OwnerId, OtherBookId, 500),
+            Session(OtherUserId, BookId, 600),
         ]);
         await using var app = await StartApi(new GraphTestExecutor(), database);
         using var client = app.GetTestClient();
         await AuthenticateWithXsrf(client);
 
         using var response = await client.PostAsJsonAsync(Root, new GetReadingSessionQueryDto(
-            BookId, Skip: skip, Limit: 1, OnlyRunning: onlyRunning, OnlyPaused: onlyPaused
+            BookId, Skip: skip, Limit: 1, OnlyRunning: onlyRunning
         ));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -114,9 +113,8 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         using var client = app.GetTestClient();
         await AuthenticateWithXsrf(client);
 
-        using var forbidden = await client.PatchAsJsonAsync(Root, foreign.ToDto() with { UserId = OwnerId, IsPaused = true });
+        using var forbidden = await client.PatchAsJsonAsync(Root, foreign.ToDto() with { UserId = OwnerId });
         Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
-        Assert.False((await Collection.Find(x => x.Id == foreign.Id).SingleAsync()).IsPaused);
 
         var update = owned.ToDto() with
         {
@@ -183,13 +181,114 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         Assert.Equal(foreign.Id, (await Collection.Find(x => true).SingleAsync()).Id);
     }
 
+    [Fact]
+    public async Task ReadingWorkflowEnforcesOneTimerAndReplaysCorrections()
+    {
+        var graph = new GraphTestExecutor(GraphTestExecutor.LibraryRow(
+            new() { ["bookId"] = BookId, ["totalPages"] = 100 },
+            new() { ["readPages"] = 10 }
+        ));
+        await using var app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+        await new MongoInitializer(new MongoContext(database), database).Initialize(default);
+
+        async Task Act(ReadingAction command, HttpStatusCode expected = HttpStatusCode.OK)
+        {
+            using var response = await client.PostAsJsonAsync(Root + "/action", command);
+            Assert.Equal(expected, response.StatusCode);
+        }
+
+        await Act(new("start", BookId));
+        await Act(new("start", BookId), HttpStatusCode.Conflict);
+        ReadingSession active = await Collection.Find(x => x.UserId == OwnerId).SingleAsync();
+        Assert.Equal(10, active.SessionStartPage);
+        await Act(new("stop", BookId, active.Id, active.UpdatedAt, 95), HttpStatusCode.BadRequest);
+        await Act(new("stop", BookId, active.Id, active.UpdatedAt, 20));
+        Assert.Equal(30, graph.Commands.Last().Parameters["pages"]);
+        await Act(new("stop", BookId, active.Id, active.UpdatedAt, 10), HttpStatusCode.Conflict);
+        await Act(new("manual", BookId, Pages: -3, Start: 100, End: 200));
+        await Act(new("manual", BookId, Pages: 1, Start: 150, End: 300), HttpStatusCode.BadRequest);
+        ReadingSession corrected = await Collection.Find(x => x.Id == active.Id).SingleAsync();
+        Assert.Equal(7, corrected.SessionStartPage);
+        Assert.Equal(27, corrected.SessionEndPage);
+        ReadingSession early = await Collection.Find(x => x.SessionStart == 100).SingleAsync();
+        await Act(new("edit", BookId, early.Id, early.UpdatedAt, 5, 120, 400));
+        Assert.Equal(35, graph.Commands.Last().Parameters["pages"]);
+        early = await Collection.Find(x => x.SessionStart == 120).SingleAsync();
+        await Act(new("delete", BookId, early.Id, early.UpdatedAt));
+        Assert.Equal(30, graph.Commands.Last().Parameters["pages"]);
+        await Act(new("status", BookId, Status: Enums.EReadingStatus.FINISHED));
+        await Act(new("start", BookId));
+        ReadingSession reread = await Collection.Find(x => x.SessionEnd == null).SingleAsync();
+        Assert.Equal(0, reread.SessionStartPage);
+        await Act(new("stop", BookId, reread.Id, reread.UpdatedAt, Status: Enums.EReadingStatus.FINISHED));
+        Assert.Equal("FINISHED", graph.Commands.Last().Parameters["status"]);
+        Assert.Equal(100, graph.Commands.Last().Parameters["pages"]);
+        ReadingSession closed = await Collection.Find(x => x.Id == reread.Id).SingleAsync();
+        Assert.Equal(closed.SessionEnd, graph.Commands.Last().Parameters["finished"]);
+        Assert.Equal(100, closed.PagesRead);
+        using var summary = await client.GetAsync(Root + "/summary?bookId=" + BookId);
+        summary.EnsureSuccessStatusCode();
+        var result = await summary.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal(2, result.GetProperty("count").GetInt32());
+        var history = result.GetProperty("cycles");
+        Assert.Equal(2, history.GetArrayLength());
+        Assert.Equal(20, history[1].GetProperty("positivePages").GetInt32());
+        Assert.Equal(100, history[0].GetProperty("readPages").GetInt32());
+        Assert.Equal(
+            history[1].GetProperty("totalReadingTime").GetInt64() + history[0].GetProperty("totalReadingTime").GetInt64(),
+            history[0].GetProperty("allTimeDuration").GetInt64()
+        );
+        using var removal = await client.DeleteAsync("/api/v1/library/remove?id=" + BookId);
+        removal.EnsureSuccessStatusCode();
+        Assert.Empty(await Collection.Find(x => x.UserId == OwnerId).ToListAsync());
+        Assert.Empty(await database.GetCollection<ReadingCycle>("readingCycles").Find(x => x.UserId == OwnerId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task SwitchRequiresStoppingFirstAndCancelPreservesProgress()
+    {
+        var graph = new GraphTestExecutor(GraphTestExecutor.LibraryRow(
+            new() { ["bookId"] = BookId },
+            new() { ["readPages"] = 42 }
+        ));
+        await using var app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+        ReadingSession foreign = Session(OtherUserId, BookId, 120);
+        await Collection.InsertOneAsync(foreign);
+
+        async Task<HttpStatusCode> Send(ReadingAction command)
+        {
+            using var response = await client.PostAsJsonAsync(Root + "/action", command);
+            return response.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, await Send(new("delete", BookId, foreign.Id, foreign.UpdatedAt)));
+        Assert.Equal(HttpStatusCode.OK, await Send(new("start", BookId)));
+        Assert.Equal(HttpStatusCode.Conflict, await Send(new("start", OtherBookId)));
+        Assert.Equal(HttpStatusCode.BadRequest, await Send(new("status", BookId, Status: Enums.EReadingStatus.PAUSED)));
+        ReadingSession row = await Collection.Find(x => x.UserId == OwnerId).SingleAsync();
+        Assert.Equal(HttpStatusCode.OK, await Send(new("delete", BookId, row.Id, row.UpdatedAt)));
+        Assert.Equal(HttpStatusCode.OK, await Send(new("status", BookId, Status: Enums.EReadingStatus.PAUSED)));
+        Assert.Equal("PAUSED", graph.Commands.Last().Parameters["status"]);
+        Assert.Equal(42, graph.Commands.Last().Parameters["pages"]);
+        Assert.Equal(HttpStatusCode.OK, await Send(new("start", BookId)));
+        row = await Collection.Find(x => x.UserId == OwnerId).SingleAsync();
+        Assert.Equal(HttpStatusCode.OK, await Send(new("stop", BookId, row.Id, row.UpdatedAt, 0)));
+        Assert.Equal(42, graph.Commands.Last().Parameters["pages"]);
+        Assert.Equal(HttpStatusCode.OK, await Send(new("start", OtherBookId)));
+        Assert.Equal(1, await Collection.CountDocumentsAsync(x => x.UserId == OtherUserId));
+    }
+
     private IMongoCollection<ReadingSession> Collection => new MongoContext(database).Collection<ReadingSession>("readingSessions");
 
     private static string SessionUrl(Guid id) => $"{Root}?sessionId={id}";
 
-    private static ReadingSession Session(Guid owner, string book, long start, long? end = null, bool paused = false)
+    private static ReadingSession Session(Guid owner, string book, long start, long? end = null)
     {
-        return new ReadingSession { UserId = owner, BookId = book, SessionStart = start, SessionEnd = end, IsPaused = paused };
+        return new ReadingSession { UserId = owner, BookId = book, SessionStart = start, SessionEnd = end };
     }
 
 }

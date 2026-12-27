@@ -12,7 +12,8 @@ namespace ReadingJourneyApi.Services
 {
     public class LibraryService(
         ILibraryRepository libraryRepo,
-        ReadingSessionService readingSessionService
+        ReadingSessionService readingSessionService,
+        ReadingWorkflow workflow
     )
     {
         /// <summary>
@@ -110,22 +111,14 @@ namespace ReadingJourneyApi.Services
         {
             Guid userId = UserHelper.GetUserId(claims);
 
-            Tuple<LibraryItem, HasInLibrary>? book = await libraryRepo.GetLibraryItemAsync(
-                id,
-                userId,
-                ct
-            );
-
-            if (book != null)
+            await ReadingWorkflow.SerializeAsync(userId, async () =>
             {
+                if (await libraryRepo.GetLibraryItemAsync(id, userId, ct) == null)
+                    return;
                 await libraryRepo.RemoveFromLibraryAsync(id, userId, ct);
-
-                await readingSessionService.DeleteAllBookSessionsAsync(
-                    ct,
-                    claims,
-                    book.Item1.BookId
-                );
-            }
+                await readingSessionService.DeleteAllBookSessionsAsync(ct, claims, id);
+                await workflow.ClearAsync(userId, id, ct);
+            }, ct);
         }
 
         /// <summary>
@@ -137,8 +130,12 @@ namespace ReadingJourneyApi.Services
         )
         {
             Guid userId = UserHelper.GetUserId(claims);
-            await libraryRepo.RemoveAllFromUserLibraryAsync(userId, ct);
-            await readingSessionService.DeleteAllUserSessionsAsync(ct, claims);
+            await ReadingWorkflow.SerializeAsync(userId, async () =>
+            {
+                await libraryRepo.RemoveAllFromUserLibraryAsync(userId, ct);
+                await readingSessionService.DeleteAllUserSessionsAsync(ct, claims);
+                await workflow.ClearAsync(userId, null, ct);
+            }, ct);
         }
 
         /// <summary>

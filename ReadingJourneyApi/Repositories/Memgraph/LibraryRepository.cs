@@ -211,6 +211,11 @@ public sealed class LibraryRepository : ILibraryRepository
             .AndWhere("item.bookId = $bookId")
             .WithParam("bookId", id)
             .Delete("rel")
+            .With("item")
+            .OptionalMatch("(:User)-[remaining:HAS_IN_LIBRARY]->(item)")
+            .With("item, count(remaining) AS readers")
+            .Where("readers = 0")
+            .Delete("item")
             .ExecuteWithoutResultsAsync(ct);
     }
 
@@ -222,6 +227,11 @@ public sealed class LibraryRepository : ILibraryRepository
             .Match($"(u:User)-[rel:{GraphMapping.Edge<HasInLibrary>()}]->(item:LibraryItem)")
             .Where("u.id = $userId")
             .Delete("rel")
+            .With("item")
+            .OptionalMatch("(:User)-[remaining:HAS_IN_LIBRARY]->(item)")
+            .With("item, count(remaining) AS readers")
+            .Where("readers = 0")
+            .Delete("item")
             .ExecuteWithoutResultsAsync(ct);
     }
 

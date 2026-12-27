@@ -31,8 +31,7 @@ namespace ReadingJourneyApi.Services
                 requestData.OrderAscending,
                 requestData.Skip,
                 requestData.Limit,
-                requestData.OnlyRunning,
-                requestData.OnlyPaused
+                requestData.OnlyRunning
             );
             return sessions.Select(s => s.ToDto()).ToList();
         }

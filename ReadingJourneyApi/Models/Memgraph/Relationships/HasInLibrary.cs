@@ -8,6 +8,7 @@ namespace ReadingJourneyApi.Models.Memgraph.Relationships;
 /// </summary>
 public class HasInLibrary : GraphRelationship
 {
+    public string? CurrentReadingCycleId { get; set; }
     public bool IsHidden { get; set; }
     public int ReadPages { get; set; } = 0;
     public long? Started { get; set; } = null;

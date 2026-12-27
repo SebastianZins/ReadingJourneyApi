@@ -263,6 +263,27 @@ public sealed class GoogleBooksApiTests(MongoTestFixture mongo) : IClassFixture<
         Assert.Empty(graph.Commands);
     }
 
+    [Fact]
+    public void PrefersLargerCoverAndKeepsSmallListThumbnail()
+    {
+        GoogleResultItem item = new()
+        {
+            id = "book",
+            volumeInfo = new()
+            {
+                imageLinks = new()
+                {
+                    medium = "http://books.google.com/medium",
+                    thumbnail = "https://books.google.com/thumbnail",
+                    smallThumbnail = "https://books.google.com/small"
+                }
+            }
+        };
+        BookDataDto result = item.ToDto(null);
+        Assert.Equal("https://books.google.com/medium", result.Thumbnail);
+        Assert.Equal("https://books.google.com/small", result.SmallThumbnail);
+    }
+
     [Theory]
     [InlineData(null, null)]
     [InlineData("  ", null)]

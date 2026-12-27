@@ -1,0 +1,271 @@
+using ReadingJourneyApi.Database.Memgraph;
+using ReadingJourneyApi.Database.MongoDB;
+using ReadingJourneyApi.DTOs.V1.Library;
+using ReadingJourneyApi.Enums;
+using ReadingJourneyApi.Interfaces.Database;
+using ReadingJourneyApi.Interfaces.Repositories;
+using ReadingJourneyApi.Models.Memgraph.Relationships;
+using ReadingJourneyApi.Models.MongoDB;
+
+namespace ReadingJourneyApi.Services;
+
+public sealed class ReadingWorkflow(
+    MongoContext db,
+    ILibraryRepository library,
+    IGraphExecutor graph,
+    TimeProvider clock
+)
+{
+    private readonly IMongoCollection<ReadingSession> sessions = db.Collection<ReadingSession>("readingSessions");
+    private readonly IMongoCollection<ReadingCycle> cycles = db.Collection<ReadingCycle>("readingCycles");
+    private static readonly SemaphoreSlim[] Gates = Enumerable.Range(0, 256)
+        .Select(_ => new SemaphoreSlim(1))
+        .ToArray();
+
+    public static async Task SerializeAsync(Guid user, Func<Task> change, CancellationToken ct)
+    {
+        SemaphoreSlim gate = Gates[(byte)user.GetHashCode()];
+        await gate.WaitAsync(ct);
+        try
+        {
+            await change();
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public async Task<object> SummaryAsync(Guid user, string? bookId, CancellationToken ct)
+    {
+        ReadingSession? active = await sessions
+            .Find(x => x.UserId == user && x.SessionEnd == null)
+            .FirstOrDefaultAsync(ct);
+        List<ReadingCycle> history = await cycles
+            .Find(x => x.UserId == user && (bookId == null || x.BookId == bookId))
+            .SortByDescending(x => x.CreatedAt)
+            .ToListAsync(ct);
+        foreach (IGrouping<string, ReadingCycle> group in history.GroupBy(x => x.BookId))
+        {
+            ReadingCycle current = group.First();
+            current.AllTimeDuration = group.Sum(x => x.TotalReadingTime);
+            ReadingCycle? last = group.MaxBy(x => x.LastRead);
+            current.LastRead = last?.LastRead;
+            current.LastDuration = last?.LastDuration ?? 0;
+        }
+        long count = bookId == null ? 0 : await sessions.CountDocumentsAsync(
+            x => x.UserId == user && x.BookId == bookId, cancellationToken: ct
+        );
+        return new
+        {
+            active,
+            cycles = bookId == null ? history.DistinctBy(x => x.BookId) : history.AsEnumerable(),
+            count
+        };
+    }
+
+    public Task ClearAsync(Guid user, string? book, CancellationToken ct) =>
+        cycles.DeleteManyAsync(x => x.UserId == user && (book == null || x.BookId == book), ct);
+
+    private static void Require(bool condition)
+    {
+        if (!condition)
+            throw new ArgumentException("Ungültige Zeit, Seitenzahl oder Aktion.");
+    }
+
+    private static void ApplyPages(ReadingCycle cycle, ReadingSession row, int total)
+    {
+        row.SessionStartPage = cycle.ReadPages;
+        if (row.SessionEnd is not long end)
+            return;
+        long next = (long)cycle.ReadPages + row.PagesRead;
+        Require(next >= 0 && next <= (total > 0 ? total : int.MaxValue));
+        cycle.ReadPages = (int)next;
+        row.SessionEndPage = cycle.ReadPages;
+        cycle.PositivePages += Math.Max(0, row.PagesRead);
+        cycle.SessionCount++;
+        cycle.LastRead = end;
+        cycle.LastDuration = end - row.SessionStart;
+        cycle.TotalReadingTime += cycle.LastDuration;
+    }
+
+    public async Task ChangeAsync(Guid user, ReadingAction command, CancellationToken ct)
+    {
+        string book = command.BookId;
+        string action = command.Action;
+        Require(!string.IsNullOrWhiteSpace(book));
+        var entry = await library.GetLibraryItemAsync(book, user, ct) ?? throw new KeyNotFoundException();
+        HasInLibrary edge = entry.Item2;
+        long now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+        ReadingSession? active = await sessions
+            .Find(x => x.UserId == user && x.SessionEnd == null)
+            .FirstOrDefaultAsync(ct);
+        ReadingSession? row = null;
+        if (action is "edit" or "stop" or "delete")
+        {
+            row = await sessions
+                .Find(x => x.UserId == user && x.BookId == book && x.Id == command.SessionId)
+                .FirstOrDefaultAsync(ct) ?? throw new KeyNotFoundException();
+            if (row.UpdatedAt != command.Version)
+                throw new ReadingConflict();
+        }
+        ReadingCycle? latest = await cycles
+            .Find(x => x.UserId == user && x.BookId == book)
+            .SortByDescending(x => x.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+        ReadingCycle? previous = latest;
+        if (row?.CycleId is Guid cycleId && cycleId != latest?.Id)
+            previous = await cycles.Find(x => x.UserId == user && x.Id == cycleId).FirstAsync(ct);
+
+        Require(!command.NewCycle || (action == "start" && (previous?.Status ?? edge.Status) is EReadingStatus.CANCELED or EReadingStatus.FINISHED));
+        bool reset = command.NewCycle || (action == "start" && (previous?.Status ?? edge.Status) == EReadingStatus.FINISHED);
+        int initial = reset ? 0 : edge.ReadPages;
+        long duration = reset ? 0 : edge.TotalReadingTime ?? 0;
+        ReadingCycle cycle = (!reset ? previous : null) ?? new ReadingCycle
+        {
+            UserId = user,
+            BookId = book,
+            CreatedAt = Math.Max(now, (latest?.CreatedAt ?? 0) + 1),
+            InitialPage = initial,
+            ReadPages = initial,
+            InitialDuration = duration,
+            TotalReadingTime = duration,
+            Started = reset ? now : edge.Started ?? now,
+            Status = reset ? EReadingStatus.READING : edge.Status
+        };
+        bool current = latest == previous || reset;
+        int total = entry.Item1.TotalPages;
+        switch (action)
+        {
+            case "start":
+                if (active != null)
+                    throw new ReadingConflict();
+                cycle.Status = EReadingStatus.READING;
+                cycle.Finished = null;
+                await sessions.InsertOneAsync(new ReadingSession
+                {
+                    UserId = user,
+                    BookId = book,
+                    CycleId = cycle.Id,
+                    SessionStart = now,
+                    SessionStartPage = cycle.ReadPages
+                }, cancellationToken: ct);
+                break;
+            case "status":
+                Require(active?.BookId != book && command.Status is EReadingStatus.READING
+                    or EReadingStatus.PAUSED or EReadingStatus.CANCELED or EReadingStatus.FINISHED);
+                cycle.Status = command.Status!.Value;
+                cycle.Finished = cycle.Status == EReadingStatus.FINISHED ? now : null;
+                break;
+            case "stop":
+                bool finished = command.Status == EReadingStatus.FINISHED;
+                Require(row!.SessionEnd == null && now >= row.SessionStart);
+                Require(command.Pages.HasValue || (finished && total > 0));
+                row.SessionEnd = now;
+                row.PagesRead = command.Pages ?? total - cycle.ReadPages;
+                row.CycleId = cycle.Id;
+                row.UpdatedAt = Math.Max(now, row.UpdatedAt + 1);
+                ApplyPages(cycle, row, total);
+                cycle.Status = finished ? EReadingStatus.FINISHED : EReadingStatus.READING;
+                cycle.Finished = finished ? now : null;
+                ReplaceOneResult saved = await sessions.ReplaceOneAsync(
+                    x => x.UserId == user && x.Id == row.Id && x.UpdatedAt == command.Version,
+                    row, cancellationToken: ct
+                );
+                if (saved.MatchedCount != 1)
+                    throw new ReadingConflict();
+                break;
+            case "delete" when row!.SessionEnd == null:
+                await sessions.DeleteOneAsync(x => x.Id == row.Id && x.UserId == user && x.SessionEnd == null, ct);
+                return;
+            case "manual":
+            case "edit":
+            case "delete":
+                Require(action == "manual" || row!.SessionEnd != null);
+                await RebuildAsync(cycle, command, row, total, now, ct);
+                if (cycle.Status == EReadingStatus.UNREAD)
+                    cycle.Status = EReadingStatus.READING;
+                break;
+            default:
+                throw new ArgumentException();
+        }
+        cycle.UpdatedAt = now;
+        await cycles.ReplaceOneAsync(x => x.Id == cycle.Id, cycle, new ReplaceOptions { IsUpsert = true }, ct);
+        if (current)
+            await MirrorAsync(cycle, ct);
+    }
+
+    // Only historical changes require replay. Validate every resulting page before writing.
+    private async Task RebuildAsync(
+        ReadingCycle cycle, ReadingAction command, ReadingSession? row, int total, long now, CancellationToken ct
+    )
+    {
+        Guid user = cycle.UserId;
+        List<ReadingSession> rows = await sessions
+            .Find(x => x.UserId == user && x.CycleId == cycle.Id)
+            .ToListAsync(ct);
+        rows.RemoveAll(x => x.Id == row?.Id);
+        List<WriteModel<ReadingSession>> writes = [];
+        if (command.Action == "delete")
+        {
+            writes.Add(new DeleteOneModel<ReadingSession>(
+                Builders<ReadingSession>.Filter.Where(x => x.Id == row!.Id && x.UserId == user)
+            ));
+        }
+        else
+        {
+            Require(command.Pages.HasValue && command.Start >= 0 && command.End <= now && command.Start < command.End);
+            row ??= new ReadingSession { BookId = cycle.BookId, UserId = user };
+            row.CycleId = cycle.Id;
+            row.SessionStart = command.Start!.Value;
+            row.SessionEnd = command.End;
+            row.PagesRead = command.Pages!.Value;
+            bool overlaps = await sessions
+                .Find(x => x.UserId == user && x.Id != row.Id && x.SessionStart < row.SessionEnd
+                    && (x.SessionEnd == null || x.SessionEnd > row.SessionStart))
+                .AnyAsync(ct);
+            Require(!overlaps);
+            rows.Add(row);
+        }
+        cycle.ReadPages = cycle.InitialPage;
+        cycle.TotalReadingTime = cycle.InitialDuration;
+        cycle.LastDuration = cycle.PositivePages = cycle.SessionCount = 0;
+        cycle.LastRead = null;
+        foreach (ReadingSession session in rows.OrderBy(x => x.SessionStart))
+        {
+            int before = session.SessionStartPage;
+            ApplyPages(cycle, session, total);
+            if (before == session.SessionStartPage && session != row)
+                continue;
+            session.UpdatedAt = Math.Max(now, session.UpdatedAt + 1);
+            writes.Add(new ReplaceOneModel<ReadingSession>(
+                Builders<ReadingSession>.Filter.Where(x => x.Id == session.Id && x.UserId == user), session
+            ) { IsUpsert = session == row && command.Action == "manual" });
+        }
+        if (rows.Count > 0)
+            cycle.Started = rows.Min(x => x.SessionStart);
+        await sessions.BulkWriteAsync(writes, cancellationToken: ct);
+    }
+
+    private Task MirrorAsync(ReadingCycle cycle, CancellationToken ct) =>
+        new GraphClient(graph)
+            .Cypher.Match("(u:User)-[rel:HAS_IN_LIBRARY]->(item:LibraryItem)")
+            .Where("u.id = $userId AND item.bookId = $bookId")
+            .Set("rel.currentReadingCycleId = $cycleId, rel.readPages = $pages, rel.status = $status")
+            .Set("rel.totalReadingTime = $duration, rel.started = $started, rel.finished = $finished, rel.updatedAt = $now")
+            .WithParams(new
+            {
+                userId = cycle.UserId,
+                bookId = cycle.BookId,
+                cycleId = cycle.Id,
+                pages = cycle.ReadPages,
+                status = cycle.Status.ToString(),
+                duration = cycle.TotalReadingTime,
+                started = cycle.Started,
+                finished = cycle.Finished,
+                now = cycle.UpdatedAt
+            })
+            .ExecuteWithoutResultsAsync(ct);
+}
+
+public sealed class ReadingConflict : Exception;

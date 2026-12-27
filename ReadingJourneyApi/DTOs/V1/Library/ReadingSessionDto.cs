@@ -14,5 +14,6 @@ public sealed record ReadingSessionDto(
     int SessionStartPage,
     long? SessionEnd,
     int? SessionEndPage,
-    bool IsPaused
+    int PagesRead,
+    Guid? CycleId
 );
