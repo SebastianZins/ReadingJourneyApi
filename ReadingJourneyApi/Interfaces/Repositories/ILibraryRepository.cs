@@ -6,11 +6,11 @@ namespace ReadingJourneyApi.Interfaces.Repositories;
 
 public interface ILibraryRepository
 {
-    /// <summary>Lists all entries owned by the user, ordered by the date added, with optional IDs, search and paging.</summary>
+    /// <summary>Lists filtered entries. A null sort field leaves ordering to the service.</summary>
     Task<List<Tuple<LibraryItem, HasInLibrary>>> GetLibraryItemsAsync(
         CancellationToken ct,
         Guid userId,
-        string orderBy = "createdAt",
+        string? orderBy = "createdAt",
         bool orderAscending = true,
         List<string>? ids = null,
         string? search = null,

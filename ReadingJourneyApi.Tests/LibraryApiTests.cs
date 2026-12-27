@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.TestHost;
 using MongoDB.Driver;
 using ReadingJourneyApi.DTOs.V1.BookData;
 using ReadingJourneyApi.Enums;
+using ReadingJourneyApi.Models.MongoDB;
 using ReadingJourneyApi.Interfaces.Database;
 using Xunit;
 using static ReadingJourneyApi.Tests.ApiTestHost;
@@ -18,6 +19,102 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
     private const string BookId = "provider-edition";
     private static readonly Guid ItemId = Guid.NewGuid();
     private readonly IMongoDatabase database = mongo.CreateDatabase();
+
+    [Theory]
+    [InlineData("createdAt", "rel.createdAt")]
+    [InlineData("updatedAt", "rel.updatedAt")]
+    [InlineData("unknown", "rel.createdAt")]
+    public async Task LibraryUsesPersonalTimestampsAndFallsBackToCreation(
+        string orderBy,
+        string expected
+    )
+    {
+        var graph = new GraphTestExecutor();
+        await using WebApplication app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+        using var response = await client.PostAsJsonAsync(
+            Root + "books",
+            new { orderBy, orderAscending = false }
+        );
+        response.EnsureSuccessStatusCode();
+        Assert.EndsWith($"ORDER BY {expected} DESC, item.bookId ASC", Assert.Single(graph.Commands).Text);
+    }
+
+    [Theory]
+    [InlineData(true, "a,b,c,d")]
+    [InlineData(false, "b,a,c,d")]
+    public async Task LastReadUsesLatestOwnSessionAndKeepsMissingDatesLast(
+        bool ascending,
+        string expected
+    )
+    {
+        var graph = new GraphTestExecutor(
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "d" }),
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "b" }),
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "c" }),
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "a" })
+        );
+        await using WebApplication app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+        await database.GetCollection<ReadingSession>("readingSessions").InsertManyAsync([
+            new() { UserId = OwnerId, BookId = "b", SessionStart = 10, SessionEnd = 15 },
+            new() { UserId = OwnerId, BookId = "a", SessionStart = 40 },
+            new() { UserId = OwnerId, BookId = "b", SessionStart = 30, SessionEnd = 50 },
+            new() { UserId = Guid.NewGuid(), BookId = "d", SessionStart = 100 },
+        ]);
+
+        using var response = await client.PostAsJsonAsync(
+            Root + "books",
+            new { orderBy = "lastRead", orderAscending = ascending }
+        );
+        response.EnsureSuccessStatusCode();
+        var books = await response.Content.ReadFromJsonAsync<List<BookLibraryDataDto>>();
+        Assert.Equal(expected.Split(','), books!.Select(book => book.Id));
+        Assert.DoesNotContain("ORDER BY", Assert.Single(graph.Commands).Text);
+    }
+
+    [Theory]
+    [InlineData("language")]
+    [InlineData("title")]
+    [InlineData("subtitle")]
+    [InlineData("author")]
+    [InlineData("publisher")]
+    [InlineData("subject")]
+    [InlineData("isbn")]
+    [InlineData("publishedDate")]
+    [InlineData("status")]
+    public async Task LibrarySortsMappedFieldsInBothDirections(string orderBy)
+    {
+        var graph = new GraphTestExecutor(
+            GraphTestExecutor.LibraryRow(new()
+            {
+                ["bookId"] = "a", ["title"] = "Z", ["subtitle"] = "Z", ["authors"] = new[] { "Z" },
+                ["publisher"] = "Z", ["categories"] = new[] { "Z" }, ["language"] = "fr",
+                ["isbn13"] = "999", ["publishedDate"] = "2024-01",
+            }, new() { ["status"] = "CANCELED" }),
+            GraphTestExecutor.LibraryRow(new()
+            {
+                ["bookId"] = "b", ["title"] = "A", ["subtitle"] = "A", ["authors"] = new[] { "A" },
+                ["publisher"] = "A", ["categories"] = new[] { "A" }, ["language"] = "de",
+                ["isbn10"] = "111", ["publishedDate"] = "1999",
+            }, new() { ["status"] = "UNREAD" })
+        );
+        await using WebApplication app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+        foreach (bool orderAscending in new[] { true, false })
+        {
+            using var response = await client.PostAsJsonAsync(
+                Root + "books",
+                new { orderBy, orderAscending }
+            );
+            response.EnsureSuccessStatusCode();
+            var books = await response.Content.ReadFromJsonAsync<List<BookLibraryDataDto>>();
+            Assert.Equal(orderAscending ? "b" : "a", books![0].Id);
+        }
+    }
 
     [Theory]
     [InlineData("books", false)]

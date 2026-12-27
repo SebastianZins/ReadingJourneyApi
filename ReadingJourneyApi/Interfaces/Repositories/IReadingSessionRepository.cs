@@ -5,6 +5,9 @@ namespace ReadingJourneyApi.Interfaces.Repositories;
 /// <summary>Provides MongoDB CRUD for a user's reading sessions.</summary>
 public interface IReadingSessionRepository : IMongoRepository<ReadingSession>
 {
+    /// <summary>Returns the last reading timestamp per book for this reader.</summary>
+    Task<Dictionary<string, long>> LastReadByBookAsync(Guid userId, CancellationToken ct);
+
     /// <summary>Reads an ordered page owned by the user. An open session has no end timestamp, and the paused filter selects only open, paused sessions.</summary>
     Task<List<ReadingSession>> GetSessionsAsync(
         CancellationToken ct,

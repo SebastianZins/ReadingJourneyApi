@@ -32,7 +32,7 @@ public sealed class LibraryRepository : ILibraryRepository
     public async Task<List<Entry>> GetLibraryItemsAsync(
         CancellationToken ct,
         Guid userId,
-        string orderBy,
+        string? orderBy,
         bool orderAscending,
         List<string>? ids,
         string? search,
@@ -111,14 +111,17 @@ public sealed class LibraryRepository : ILibraryRepository
                 .WithParam("status", status.ToString());
         }
 
-        string field = SortingOptionsMap.GetValueOrDefault(orderBy ?? "", "rel.createdAt");
-        string direction = orderAscending ? "ASC" : "DESC";
-        return await query
+        CypherQuery<Entry> entries = query
             .Return("item, properties(rel) AS userData", row =>
                 Tuple.Create(row.Read<LibraryItem>("item"), row.Read<HasInLibrary>("userData"))
-            )
-            .OrderBy($"{field} {direction}, item.bookId ASC")
-            .ToListAsync(ct);
+            );
+        if (orderBy != null)
+        {
+            string field = SortingOptionsMap.GetValueOrDefault(orderBy, "rel.createdAt");
+            string direction = orderAscending ? "ASC" : "DESC";
+            entries = entries.OrderBy($"{field} {direction}, item.bookId ASC");
+        }
+        return await entries.ToListAsync(ct);
     }
 
     /// <inheritdoc/>

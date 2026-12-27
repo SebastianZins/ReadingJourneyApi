@@ -56,9 +56,10 @@ public sealed class GoogleBooksService(GoogleBooksApi googleBooksApi, LibrarySer
             ct
         );
 
-        return books
+        List<BookDataDto> results = books
             .Select(book => book.ToDto(userData.GetValueOrDefault($"G::{book.id}")))
             .ToList();
+        return BookOrdering.Sort(results, query.OrderBy, query.OrderAscending);
     }
 
     private static bool IsValidSearchResult(GoogleResultItem? book)

@@ -14,6 +14,9 @@ public sealed class BookSearchQuery
     public required string? Isbn { get; set; }
     public required string? Issn { get; set; }
 
+    public string? OrderBy { get; init; }
+    public bool OrderAscending { get; init; } = true;
+
     [SetsRequiredMembers]
     public BookSearchQuery(
         int Page,

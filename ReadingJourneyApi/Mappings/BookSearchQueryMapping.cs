@@ -17,6 +17,10 @@ public static class BookSearchQueryMapping
             Subject: query.Subject,
             Isbn: query.Isbn,
             Issn: query.Issn
-        );
+        )
+        {
+            OrderBy = query.OrderBy,
+            OrderAscending = query.OrderAscending,
+        };
     }
 }

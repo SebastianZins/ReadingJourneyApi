@@ -53,6 +53,43 @@ public sealed class GoogleBooksApiTests(MongoTestFixture mongo) : IClassFixture<
         );
     }
 
+    [Theory]
+    [InlineData("publishedDate", true, "G::b,G::a,G::c")]
+    [InlineData("publishedDate", false, "G::a,G::b,G::c")]
+    [InlineData("isbn", true, "G::b,G::a,G::c")]
+    [InlineData("status", false, "G::b,G::a,G::c")]
+    public async Task SortsSearchPageAfterJoiningReaderData(
+        string orderBy,
+        bool orderAscending,
+        string expected
+    )
+    {
+        using var handler = new CaptureRequestHandler(
+            """
+            { "items": [
+                { "id": "c", "volumeInfo": { "title":"C", "authors":["C"], "pageCount":1 } },
+                { "id": "a", "volumeInfo": { "title":"A", "authors":["A"], "pageCount":1,
+                    "publishedDate":"2024", "industryIdentifiers":[{"type":"ISBN_13","identifier":"999"}] } },
+                { "id": "b", "volumeInfo": { "title":"B", "authors":["B"], "pageCount":1,
+                    "publishedDate":"2010-03", "industryIdentifiers":[{"type":"ISBN_10","identifier":"111"}] } }
+            ] }
+            """
+        );
+        var graph = new GraphTestExecutor(
+            GraphTestExecutor.LibraryRow(new() { ["bookId"] = "G::b" }, ReadingData())
+        );
+        await using WebApplication app = await StartSearchApi(graph, handler);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+        using var response = await client.PostAsJsonAsync(
+            "/api/v1/search/search",
+            new { search = "test", orderBy, orderAscending }
+        );
+        response.EnsureSuccessStatusCode();
+        var books = await response.Content.ReadFromJsonAsync<List<BookDataDto>>();
+        Assert.Equal(expected.Split(','), books!.Select(book => book.Id));
+    }
+
     [Fact]
     public async Task AdvancedSearchBindsEachGoogleFilterAndEncodesSpecialCharacters()
     {

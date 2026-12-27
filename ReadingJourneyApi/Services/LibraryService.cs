@@ -16,7 +16,7 @@ namespace ReadingJourneyApi.Services
     )
     {
         /// <summary>
-        /// Lists and maps the authenticated user's library entries with optional search and paging.
+        /// Lists and sorts the authenticated user's filtered library entries.
         /// </summary>
         public async Task<List<BookLibraryDataDto>> GetLibraryItemsAsync(
             ClaimsPrincipal claims,
@@ -25,11 +25,13 @@ namespace ReadingJourneyApi.Services
         )
         {
             Guid userId = UserHelper.GetUserId(claims);
-            List<Tuple<LibraryItem, HasInLibrary>> books;
-            books = await libraryRepo.GetLibraryItemsAsync(
+            string? graphOrder = requestData.orderBy == "lastRead" || BookOrdering.Handles(requestData.orderBy)
+                ? null
+                : requestData.orderBy ?? "createdAt";
+            List<Tuple<LibraryItem, HasInLibrary>> books = await libraryRepo.GetLibraryItemsAsync(
                 ct,
                 userId,
-                requestData.orderBy,
+                graphOrder,
                 requestData.orderAscending,
                 requestData.ids,
                 requestData.search,
@@ -42,7 +44,23 @@ namespace ReadingJourneyApi.Services
                 requestData.issn,
                 requestData.status
             );
-            return books.Select(b => b.Item1.ToDto(b.Item2)).ToList();
+            List<BookLibraryDataDto> results = books
+                .Select(b => b.Item1.ToDto(b.Item2))
+                .ToList();
+            if (requestData.orderBy == "lastRead" && results.Count > 1)
+            {
+                Dictionary<string, long> times = await readingSessionService.LastReadByBookAsync(
+                    userId,
+                    ct
+                );
+                return BookOrdering.ByValue<BookLibraryDataDto, long?>(
+                    results,
+                    book => times.TryGetValue(book.Id, out long time) ? time : null,
+                    requestData.orderAscending
+                );
+            }
+
+            return BookOrdering.Sort(results, requestData.orderBy, requestData.orderAscending);
         }
 
         /// <summary>

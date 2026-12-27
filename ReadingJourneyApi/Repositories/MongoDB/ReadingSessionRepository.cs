@@ -10,6 +10,27 @@ namespace ReadingJourneyApi.Repositories.MongoDB
             IReadingSessionRepository
     {
         /// <inheritdoc/>
+        public async Task<Dictionary<string, long>> LastReadByBookAsync(
+            Guid userId,
+            CancellationToken ct
+        )
+        {
+            var times = await Data
+                .Aggregate()
+                .Match(session => session.UserId == userId)
+                .Group(
+                    session => session.BookId,
+                    group => new
+                    {
+                        BookId = group.Key,
+                        LastRead = group.Max(session => session.SessionEnd ?? session.SessionStart),
+                    }
+                )
+                .ToListAsync(ct);
+            return times.ToDictionary(entry => entry.BookId, entry => entry.LastRead);
+        }
+
+        /// <inheritdoc/>
         public async Task<List<ReadingSession>> GetSessionsAsync(
             CancellationToken ct,
             Guid userId,

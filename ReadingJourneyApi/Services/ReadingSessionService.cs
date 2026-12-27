@@ -10,6 +10,11 @@ namespace ReadingJourneyApi.Services
 {
     public class ReadingSessionService(IReadingSessionRepository readingSessionsRepo)
     {
+        public Task<Dictionary<string, long>> LastReadByBookAsync(Guid userId, CancellationToken ct)
+        {
+            return readingSessionsRepo.LastReadByBookAsync(userId, ct);
+        }
+
         /// <summary>Queries the authenticated user's sessions and maps them to API DTOs.</summary>
         public async Task<List<ReadingSessionDto>> GetSessionsAsync(
             CancellationToken ct,
