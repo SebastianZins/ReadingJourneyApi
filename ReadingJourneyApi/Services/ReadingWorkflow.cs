@@ -190,6 +190,16 @@ public sealed class ReadingWorkflow(
         int total = entry.Item1.TotalPages;
         switch (action)
         {
+            case "position":
+                if (active?.BookId == book)
+                    throw new ReadingConflict();
+                Require(command.Pages >= 0 && (total <= 0 || command.Pages <= total));
+                Require(cycle.Status != EReadingStatus.FINISHED);
+                cycle.ReadPages = command.Pages!.Value;
+                cycle.Positions.Add(new(now, cycle.ReadPages));
+                cycle.Status = EReadingStatus.READING;
+                cycle.Finished = null;
+                break;
             case "start":
                 if (active != null)
                     throw new ReadingConflict();
@@ -284,8 +294,12 @@ public sealed class ReadingWorkflow(
         cycle.TotalReadingTime = cycle.InitialDuration;
         cycle.LastDuration = cycle.PositivePages = cycle.SessionCount = 0;
         cycle.LastRead = null;
+        // Positions reset progress at a point in time without adding statistical pages.
+        Queue<PagePosition> positions = new(cycle.Positions.OrderBy(x => x.At));
         foreach (ReadingSession session in rows.OrderBy(x => x.SessionStart))
         {
+            while (positions.TryPeek(out PagePosition? position) && position.At <= session.SessionStart)
+                cycle.ReadPages = positions.Dequeue().Page;
             int before = session.SessionStartPage;
             ApplyPages(cycle, session, total);
             if (before == session.SessionStartPage && session != row)
@@ -295,8 +309,10 @@ public sealed class ReadingWorkflow(
                 Builders<ReadingSession>.Filter.Where(x => x.Id == session.Id && x.UserId == user), session
             ) { IsUpsert = session == row && command.Action == "manual" });
         }
-        if (rows.Count > 0)
-            cycle.Started = rows.Min(x => x.SessionStart);
+        if (positions.Count > 0)
+            cycle.ReadPages = positions.Last().Page;
+        if (rows.Count > 0 || cycle.Positions.Count > 0)
+            cycle.Started = rows.Select(x => x.SessionStart).Concat(cycle.Positions.Select(x => x.At)).Min();
         await sessions.BulkWriteAsync(writes, cancellationToken: ct);
     }
 

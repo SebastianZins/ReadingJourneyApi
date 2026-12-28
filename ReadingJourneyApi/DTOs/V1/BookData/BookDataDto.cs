@@ -28,6 +28,7 @@ namespace ReadingJourneyApi.DTOs.V1.BookData
         string? Comment,
         int? Rating,
         EReadingStatus? Status,
-        bool? IsHidden
+        bool? IsHidden,
+        string? Issn = null
     ) : IBookDetails, IBookUserData;
 }
