@@ -19,6 +19,23 @@ namespace ReadingJourneyApi.Tests;
 public sealed class GoogleBooksApiTests(MongoTestFixture mongo) : IClassFixture<MongoTestFixture>
 {
     [Theory]
+    [InlineData("978-0-441-17271-9")]
+    [InlineData("979-10-91146-13-5")]
+    [InlineData("9780441172719")]
+    public async Task SendsScannedBooksAsPlainSearchTerms(string search)
+    {
+        using var handler = new CaptureRequestHandler();
+        using var client = new HttpClient(handler);
+        var api = new GoogleBooksApi(client, TestOptions());
+
+        await api.SearchBooksAsync(0, null, search, null, null, null, null, null, null);
+
+        var query = QueryHelpers.ParseQuery(handler.RequestUri!.Query);
+        Assert.Equal(search, query["q"].ToString());
+        Assert.False(query.ContainsKey("langRestrict"));
+    }
+
+    [Theory]
     [InlineData(0, "de", "0")]
     [InlineData(1, null, "40")]
     public async Task SendsLanguageSeparatelyAndConvertsPageToOffset(
