@@ -75,7 +75,11 @@ public sealed class GoogleBooksApi(HttpClient httpClient, IOptions<GoogleBooksAp
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            queries.Add($"'{search}'");
+            string digits = search.Replace("-", "");
+            bool isBookCode = digits.Length == 13
+                && (digits.StartsWith("978", StringComparison.Ordinal) || digits.StartsWith("979", StringComparison.Ordinal))
+                && digits.All(char.IsAsciiDigit);
+            queries.Add(isBookCode ? search : $"'{search}'");
         }
 
         if (!string.IsNullOrWhiteSpace(title))
