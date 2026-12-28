@@ -334,6 +334,41 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         Assert.Empty(graph.Commands);
     }
 
+    [Fact]
+    public async Task ManualPositionDoesNotCountAsActivityAndSurvivesRecalculation()
+    {
+        var graph = new GraphTestExecutor(GraphTestExecutor.LibraryRow(
+            new() { ["bookId"] = BookId, ["totalPages"] = 350 }
+        ));
+        await using var app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+
+        async Task Act(ReadingAction command, HttpStatusCode expected = HttpStatusCode.OK)
+        {
+            using var response = await client.PostAsJsonAsync(Root + "/action", command);
+            Assert.Equal(expected, response.StatusCode);
+        }
+
+        await Act(new("position", BookId, Pages: -1), HttpStatusCode.BadRequest);
+        await Act(new("position", BookId, Pages: 351), HttpStatusCode.BadRequest);
+        await Act(new("position", BookId, Pages: 200));
+        Assert.Equal(200, graph.Commands.Last().Parameters["pages"]);
+        Assert.Empty(await Collection.Find(x => true).ToListAsync());
+        await Act(new("start", BookId));
+        await Act(new("position", BookId, Pages: 120), HttpStatusCode.Conflict);
+        ReadingSession row = await Collection.Find(x => true).SingleAsync();
+        Assert.Equal(200, row.SessionStartPage);
+        await Act(new("stop", BookId, row.Id, row.UpdatedAt, 12));
+        ReadingCycle cycle = await database.GetCollection<ReadingCycle>("readingCycles").Find(x => true).SingleAsync();
+        Assert.Equal(12, cycle.PositivePages);
+        Assert.Equal(212, cycle.ReadPages);
+        await Act(new("position", BookId, Pages: 250));
+        row = await Collection.Find(x => true).SingleAsync();
+        await Act(new("delete", BookId, row.Id, row.UpdatedAt));
+        Assert.Equal(250, graph.Commands.Last().Parameters["pages"]);
+    }
+
     private IMongoCollection<ReadingSession> Collection => new MongoContext(database).Collection<ReadingSession>("readingSessions");
 
     private static string SessionUrl(Guid id) => $"{Root}?sessionId={id}";

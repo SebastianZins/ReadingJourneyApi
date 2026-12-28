@@ -12,6 +12,7 @@ public class LibraryItem : GraphNode
     public string? Publisher { get; set; }
     public string? PublishedDate { get; set; }
     public string? Description { get; set; }
+    public string? Issn { get; set; }
     public string? ISBN10 { get; set; }
     public string? ISBN13 { get; set; }
     public List<string> Categories { get; set; } = new List<string>();

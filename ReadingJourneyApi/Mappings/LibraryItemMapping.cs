@@ -37,7 +37,8 @@ public static class LibraryItemMapping
             rel.Comment,
             rel.Rating,
             rel.Status,
-            rel.IsHidden
+            rel.IsHidden,
+            book.Issn
         );
     }
 
@@ -60,7 +61,7 @@ public static class LibraryItemMapping
             ThumbnailUrl.Normalize(book.Thumbnail),
             book.Language,
             book.MaturityRating
-        );
+        ) { Issn = book.Issn?.Replace("-", "") };
     }
 
     /// <summary>Extracts the user's library data.</summary>

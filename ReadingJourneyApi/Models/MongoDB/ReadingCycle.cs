@@ -3,11 +3,15 @@ using ReadingJourneyApi.Models.Base;
 
 namespace ReadingJourneyApi.Models.MongoDB;
 
+public sealed record PagePosition(long At, int Page);
+
 public sealed class ReadingCycle : MongoEntity
 {
     public Guid UserId { get; set; }
     public string BookId { get; set; } = "";
     public EReadingStatus Status { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<PagePosition> Positions { get; set; } = [];
     public int InitialPage { get; set; }
     public int ReadPages { get; set; }
     [global::MongoDB.Bson.Serialization.Attributes.BsonIgnore]

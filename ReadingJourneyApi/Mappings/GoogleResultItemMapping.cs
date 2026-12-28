@@ -37,7 +37,8 @@ public static class GoogleResultItemMapping
             userData?.Comment,
             userData?.Rating,
             userData?.Status,
-            userData?.IsHidden
+            userData?.IsHidden,
+            item.volumeInfo.industryIdentifiers?.Find(i => i.type == "ISSN")?.identifier?.Replace("-", "")
         );
     }
 }
