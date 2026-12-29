@@ -116,7 +116,8 @@ public sealed class ReadingSessionController(
                     session.UpdatedAt,
                     session.PagesRead,
                     session.SessionStart,
-                    session.SessionEnd
+                    session.SessionEnd,
+                    ExcludeFromStatistics: session.ExcludeFromStatistics
                 ),
                 ct
             );

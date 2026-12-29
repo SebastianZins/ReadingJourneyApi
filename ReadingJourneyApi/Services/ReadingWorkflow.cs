@@ -128,18 +128,23 @@ public sealed class ReadingWorkflow(
 
     private static void ApplyPages(ReadingCycle cycle, ReadingSession row, int total)
     {
-        row.SessionStartPage = cycle.ReadPages;
         if (row.SessionEnd is not long end)
             return;
-        long next = (long)cycle.ReadPages + row.PagesRead;
+        long next = (long)row.SessionStartPage + row.PagesRead;
         Require(next >= 0 && next <= (total > 0 ? total : int.MaxValue));
         cycle.ReadPages = (int)next;
         row.SessionEndPage = cycle.ReadPages;
-        cycle.PositivePages += Math.Max(0, row.PagesRead);
-        cycle.SessionCount++;
         cycle.LastRead = end;
         cycle.LastDuration = end - row.SessionStart;
-        cycle.TotalReadingTime += cycle.LastDuration;
+        if (!row.ExcludeFromStatistics)
+            UpdateStatistics(cycle, row, 1);
+    }
+
+    private static void UpdateStatistics(ReadingCycle cycle, ReadingSession row, int direction)
+    {
+        cycle.PositivePages += direction * (long)Math.Max(0, row.PagesRead);
+        cycle.SessionCount += direction;
+        cycle.TotalReadingTime += direction * (row.SessionEnd!.Value - row.SessionStart);
     }
 
     public async Task ChangeAsync(Guid user, ReadingAction command, CancellationToken ct)
@@ -211,7 +216,8 @@ public sealed class ReadingWorkflow(
                     BookId = book,
                     CycleId = cycle.Id,
                     SessionStart = now,
-                    SessionStartPage = cycle.ReadPages
+                    SessionStartPage = cycle.ReadPages,
+                    ExcludeFromStatistics = command.ExcludeFromStatistics ?? false
                 }, cancellationToken: ct);
                 break;
             case "status":
@@ -225,7 +231,10 @@ public sealed class ReadingWorkflow(
                 Require(row!.SessionEnd == null && now >= row.SessionStart);
                 Require(command.Pages.HasValue || (finished && total > 0));
                 row.SessionEnd = now;
-                row.PagesRead = command.Pages ?? total - cycle.ReadPages;
+                row.ExcludeFromStatistics = command.ExcludeFromStatistics ?? row.ExcludeFromStatistics;
+                if (row.CycleId == null)
+                    row.SessionStartPage = cycle.ReadPages;
+                row.PagesRead = command.Pages ?? total - row.SessionStartPage;
                 row.CycleId = cycle.Id;
                 row.UpdatedAt = Math.Max(now, row.UpdatedAt + 1);
                 ApplyPages(cycle, row, total);
@@ -241,6 +250,23 @@ public sealed class ReadingWorkflow(
             case "delete" when row!.SessionEnd == null:
                 await sessions.DeleteOneAsync(x => x.Id == row.Id && x.UserId == user && x.SessionEnd == null, ct);
                 return;
+            case "edit" when row!.SessionEnd != null && command.Start == row.SessionStart
+                && command.End == row.SessionEnd && command.Pages == row.PagesRead
+                && command.ExcludeFromStatistics is bool excluded && row.CycleId != null:
+                // Changing visibility alone does not require replaying the session history.
+                if (excluded == row.ExcludeFromStatistics)
+                    return;
+                UpdateStatistics(cycle, row, excluded ? -1 : 1);
+                UpdateResult updated = await sessions.UpdateOneAsync(
+                    x => x.UserId == user && x.Id == row.Id && x.UpdatedAt == command.Version,
+                    Builders<ReadingSession>.Update
+                        .Set(x => x.ExcludeFromStatistics, excluded)
+                        .Set(x => x.UpdatedAt, Math.Max(now, row.UpdatedAt + 1)),
+                    cancellationToken: ct
+                );
+                if (updated.MatchedCount != 1)
+                    throw new ReadingConflict();
+                break;
             case "manual":
             case "edit":
             case "delete":
@@ -283,6 +309,7 @@ public sealed class ReadingWorkflow(
             row.SessionStart = command.Start!.Value;
             row.SessionEnd = command.End;
             row.PagesRead = command.Pages!.Value;
+            row.ExcludeFromStatistics = command.ExcludeFromStatistics ?? row.ExcludeFromStatistics;
             bool overlaps = await sessions
                 .Find(x => x.UserId == user && x.Id != row.Id && x.SessionStart < row.SessionEnd
                     && (x.SessionEnd == null || x.SessionEnd > row.SessionStart))
@@ -294,15 +321,29 @@ public sealed class ReadingWorkflow(
         cycle.TotalReadingTime = cycle.InitialDuration;
         cycle.LastDuration = cycle.PositivePages = cycle.SessionCount = 0;
         cycle.LastRead = null;
-        // Positions reset progress at a point in time without adding statistical pages.
-        Queue<PagePosition> positions = new(cycle.Positions.OrderBy(x => x.At));
-        foreach (ReadingSession session in rows.OrderBy(x => x.SessionStart))
+        // A position separates sessions already recorded from subsequent sessions.
+        // Backdating the latter must not move them before the position. Keep older
+        // sessions intact even when a new row is inserted earlier in the history.
+        ReadingSession[] ordered = rows.OrderBy(x => x.SessionStart).ThenBy(x => x.CreatedAt).ToArray();
+        long[] earliestCreation = new long[ordered.Length];
+        long earliest = long.MaxValue;
+        for (int i = ordered.Length - 1; i >= 0; i--)
         {
-            while (positions.TryPeek(out PagePosition? position) && position.At <= session.SessionStart)
+            earliest = Math.Min(earliest, ordered[i].CreatedAt);
+            earliestCreation[i] = earliest;
+        }
+
+        Queue<PagePosition> positions = new(cycle.Positions.OrderBy(x => x.At));
+        for (int i = 0; i < ordered.Length; i++)
+        {
+            ReadingSession session = ordered[i];
+            while (positions.TryPeek(out PagePosition? position) && position.At <= earliestCreation[i])
                 cycle.ReadPages = positions.Dequeue().Page;
             int before = session.SessionStartPage;
+            int? endBefore = session.SessionEndPage;
+            session.SessionStartPage = cycle.ReadPages;
             ApplyPages(cycle, session, total);
-            if (before == session.SessionStartPage && session != row)
+            if (before == session.SessionStartPage && endBefore == session.SessionEndPage && session != row)
                 continue;
             session.UpdatedAt = Math.Max(now, session.UpdatedAt + 1);
             writes.Add(new ReplaceOneModel<ReadingSession>(

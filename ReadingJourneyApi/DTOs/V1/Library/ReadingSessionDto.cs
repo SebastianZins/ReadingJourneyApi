@@ -15,5 +15,6 @@ public sealed record ReadingSessionDto(
     long? SessionEnd,
     int? SessionEndPage,
     int PagesRead,
-    Guid? CycleId
+    Guid? CycleId,
+    bool ExcludeFromStatistics = false
 );

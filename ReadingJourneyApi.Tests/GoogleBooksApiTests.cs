@@ -103,6 +103,9 @@ public sealed class GoogleBooksApiTests(MongoTestFixture mongo) : IClassFixture<
             new { search = "test", orderBy, orderAscending }
         );
         response.EnsureSuccessStatusCode();
+        string json = await response.Content.ReadAsStringAsync();
+        Assert.Contains("\"isbn13\":\"999\"", json);
+        Assert.Contains("\"isbn10\":\"111\"", json);
         var books = await response.Content.ReadFromJsonAsync<List<BookDataDto>>();
         Assert.Equal(expected.Split(','), books!.Select(book => book.Id));
     }

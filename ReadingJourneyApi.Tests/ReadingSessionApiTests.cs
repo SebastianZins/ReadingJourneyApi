@@ -119,7 +119,7 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         var update = owned.ToDto() with
         {
             CreatedAt = 0, UserId = OtherUserId, BookId = OtherBookId,
-            SessionEnd = 250, SessionEndPage = 33,
+            SessionEnd = 250, SessionEndPage = 33, ExcludeFromStatistics = true,
         };
         using var success = await client.PatchAsJsonAsync(Root, update);
         Assert.Equal(HttpStatusCode.OK, success.StatusCode);
@@ -131,6 +131,7 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         Assert.Equal(OwnerId, saved.UserId);
         Assert.Equal(BookId, saved.BookId);
         Assert.Equal(owned.CreatedAt, saved.CreatedAt);
+        Assert.True(saved.ExcludeFromStatistics);
         Assert.True(saved.UpdatedAt > owned.UpdatedAt);
         Assert.Equal(250, saved.SessionEnd);
         Assert.Equal(33, saved.SessionEndPage);
@@ -367,6 +368,152 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         row = await Collection.Find(x => true).SingleAsync();
         await Act(new("delete", BookId, row.Id, row.UpdatedAt));
         Assert.Equal(250, graph.Commands.Last().Parameters["pages"]);
+    }
+
+    [Theory]
+    [InlineData(0, 200, 50, 250)]
+    [InlineData(200, 250, 50, 300)]
+    [InlineData(200, 100, 50, 150)]
+    [InlineData(0, 131, 46, 177)]
+    public async Task ManualPageIsTheBoundaryForFollowingSessions(int previous, int position, int delta, int expected)
+    {
+        var graph = new GraphTestExecutor(GraphTestExecutor.LibraryRow(
+            new() { ["bookId"] = BookId, ["totalPages"] = 500 }
+        ));
+        await using var app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+
+        async Task Act(ReadingAction command)
+        {
+            using var response = await client.PostAsJsonAsync(Root + "/action", command);
+            response.EnsureSuccessStatusCode();
+        }
+
+        async Task<ReadingSession> Track(int start, int pages)
+        {
+            await Act(new("start", BookId));
+            ReadingSession active = await Collection.Find(x => x.SessionEnd == null).SingleAsync();
+            Assert.Equal(start, active.SessionStartPage);
+            await Act(new("stop", BookId, active.Id, active.UpdatedAt, pages));
+            Assert.Equal(start + pages, graph.Commands.Last().Parameters["pages"]);
+            ReadingSession closed = await Collection.Find(x => x.Id == active.Id).SingleAsync();
+            Assert.Equal(start, closed.SessionStartPage);
+            Assert.Equal(start + pages, closed.SessionEndPage);
+            return closed;
+        }
+
+        if (previous > 0)
+            await Act(new("manual", BookId, Pages: previous, Start: 100, End: 200));
+        await Act(new("position", BookId, Pages: position));
+        ReadingSession row = await Track(position, delta);
+        Assert.Equal(expected, row.SessionEndPage);
+        if (position == 131)
+            await Track(177, 30);
+
+        // A corrected start time may predate the entry of the page number.
+        await Act(new("edit", BookId, row.Id, row.UpdatedAt, delta, 300, 400));
+        List<ReadingSession> rows = await Collection.Find(x => true).SortBy(x => x.SessionStart).ToListAsync();
+        if (previous > 0)
+            Assert.Equal(previous, rows[0].SessionEndPage);
+        ReadingSession edited = rows.Single(x => x.Id == row.Id);
+        Assert.Equal(position, edited.SessionStartPage);
+        Assert.Equal(expected, edited.SessionEndPage);
+        ReadingCycle cycle = await database.GetCollection<ReadingCycle>("readingCycles").Find(x => true).SingleAsync();
+        Assert.Equal(position == 131 ? 207 : expected, cycle.ReadPages);
+        Assert.Equal(cycle.ReadPages, graph.Commands.Last().Parameters["pages"]);
+        Assert.Equal(previous + delta + (position == 131 ? 30 : 0), cycle.PositivePages);
+        if (position == 131)
+        {
+            Assert.Equal(177, rows.Last().SessionStartPage);
+            Assert.Equal(207, rows.Last().SessionEndPage);
+        }
+    }
+
+    [Fact]
+    public async Task BackfilledSessionsRespectEachManualBoundaryWithoutChangingPreviousSessions()
+    {
+        var graph = new GraphTestExecutor(GraphTestExecutor.LibraryRow(
+            new() { ["bookId"] = BookId, ["totalPages"] = 500 }
+        ));
+        await using var app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+        async Task Act(ReadingAction command)
+        {
+            using var response = await client.PostAsJsonAsync(Root + "/action", command);
+            response.EnsureSuccessStatusCode();
+        }
+
+        await Act(new("position", BookId, Pages: 131));
+        await Act(new("manual", BookId, Pages: 46, Start: 100, End: 200));
+        Assert.Equal(177, graph.Commands.Last().Parameters["pages"]);
+        await Act(new("manual", BookId, Pages: 30, Start: 300, End: 400));
+        Assert.Equal(207, graph.Commands.Last().Parameters["pages"]);
+        await Act(new("position", BookId, Pages: 100));
+        await Act(new("manual", BookId, Pages: 50, Start: 500, End: 600));
+        Assert.Equal(150, graph.Commands.Last().Parameters["pages"]);
+        List<ReadingSession> rows = await Collection.Find(x => true).SortBy(x => x.SessionStart).ToListAsync();
+        Assert.Equal([131, 177, 100], rows.Select(x => x.SessionStartPage).ToArray());
+        Assert.Equal([177, 207, 150], rows.Select(x => x.SessionEndPage!.Value).ToArray());
+    }
+
+    [Fact]
+    public async Task ExcludingSessionsPreservesProgressAndHistoryAndCanBeReversed()
+    {
+        var graph = new GraphTestExecutor(GraphTestExecutor.LibraryRow(
+            new() { ["bookId"] = BookId, ["totalPages"] = 500 }
+        ));
+        await using var app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+
+        async Task Act(ReadingAction command)
+        {
+            using var response = await client.PostAsJsonAsync(Root + "/action", command);
+            response.EnsureSuccessStatusCode();
+        }
+
+        async Task Check(int progress, int pages, int count, long duration)
+        {
+            ReadingCycle cycle = await database.GetCollection<ReadingCycle>("readingCycles").Find(x => true).SingleAsync();
+            Assert.Equal(progress, cycle.ReadPages);
+            Assert.Equal(pages, cycle.PositivePages);
+            Assert.Equal(count, cycle.SessionCount);
+            Assert.Equal(duration, cycle.TotalReadingTime);
+            Assert.Equal(progress, graph.Commands.Last().Parameters["pages"]);
+            Assert.Equal(duration, graph.Commands.Last().Parameters["duration"]);
+        }
+
+        await Act(new("manual", BookId, Pages: 20, Start: 100, End: 400));
+        await Check(20, 20, 1, 300);
+        ReadingSession first = await Collection.Find(x => true).SingleAsync();
+        Assert.False(first.ExcludeFromStatistics);
+        await Act(new("manual", BookId, Pages: 10, Start: 500, End: 800, ExcludeFromStatistics: true));
+        await Check(30, 20, 1, 300);
+        ReadingSession second = await Collection.Find(x => x.SessionStart == 500).SingleAsync();
+        var dto = await client.GetFromJsonAsync<ReadingSessionDto>(SessionUrl(second.Id));
+        Assert.True(dto!.ExcludeFromStatistics);
+        using var include = await client.PatchAsJsonAsync(Root, dto with { ExcludeFromStatistics = false });
+        include.EnsureSuccessStatusCode();
+        await Check(30, 30, 2, 600);
+
+        await Act(new("edit", BookId, first.Id, first.UpdatedAt, 20, 100, 400, ExcludeFromStatistics: true));
+        await Check(30, 10, 1, 300);
+        first = await Collection.Find(x => x.Id == first.Id).SingleAsync();
+        await Act(new("edit", BookId, first.Id, first.UpdatedAt, 25, 100, 450));
+        await Check(35, 10, 1, 300);
+        await Act(new("start", BookId));
+        ReadingSession active = await Collection.Find(x => x.SessionEnd == null).SingleAsync();
+        Assert.Equal(35, active.SessionStartPage);
+        await Act(new("stop", BookId, active.Id, active.UpdatedAt, 7, ExcludeFromStatistics: true));
+        await Check(42, 10, 1, 300);
+        Assert.Equal(3, await Collection.CountDocumentsAsync(x => true));
+        ReadingSession stopped = await Collection.Find(x => x.Id == active.Id).SingleAsync();
+        Assert.True(stopped.ExcludeFromStatistics);
+        Assert.Equal(42, stopped.SessionEndPage);
+        await Act(new("delete", BookId, stopped.Id, stopped.UpdatedAt));
+        await Check(35, 10, 1, 300);
     }
 
     private IMongoCollection<ReadingSession> Collection => new MongoContext(database).Collection<ReadingSession>("readingSessions");

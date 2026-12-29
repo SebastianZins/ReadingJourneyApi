@@ -11,5 +11,6 @@ public sealed record ReadingAction(
     long? Start = null,
     long? End = null,
     EReadingStatus? Status = null,
-    bool NewCycle = false
+    bool NewCycle = false,
+    bool? ExcludeFromStatistics = null
 );

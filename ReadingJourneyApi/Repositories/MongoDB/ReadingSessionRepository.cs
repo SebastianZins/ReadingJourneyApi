@@ -161,6 +161,7 @@ namespace ReadingJourneyApi.Repositories.MongoDB
                 .Set(x => x.SessionEnd, session.SessionEnd)
                 .Set(x => x.SessionEndPage, session.SessionEndPage)
                 .Set(x => x.PagesRead, session.PagesRead)
+                .Set(x => x.ExcludeFromStatistics, session.ExcludeFromStatistics)
                 .Set(x => x.UpdatedAt, Math.Max(Now, original + 1));
 
             UpdateResult result = await Data.UpdateOneAsync(

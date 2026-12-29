@@ -28,6 +28,14 @@ public sealed class LibraryRepository : ILibraryRepository
         ["updatedAt"] = "rel.updatedAt",
     };
 
+    // GraphMapping used the .NET camel-case names isbN10/isbN13 for existing books.
+    private static string IsbnMatch(string parameter) =>
+        $"(replace(replace(coalesce(item.isbN13, item.isbn13, ''), '-', ''), ' ', '') = ${parameter}"
+        + $" OR toUpper(replace(replace(coalesce(item.isbN10, item.isbn10, ''), '-', ''), ' ', '')) = ${parameter})";
+
+    private static string CompactIsbn(string value) =>
+        value.Trim().Replace("-", "").Replace(" ", "").ToUpperInvariant();
+
     /// <inheritdoc/>
     public async Task<List<Entry>> GetLibraryItemsAsync(
         CancellationToken ct,
@@ -54,11 +62,18 @@ public sealed class LibraryRepository : ILibraryRepository
             query = query.AndWhere("item.bookId IN $ids").WithParam("ids", ids.ToArray());
         if (!string.IsNullOrWhiteSpace(search))
         {
+            string code = CompactIsbn(search);
+            bool bookCode = code.Length == 13 && code.All(char.IsAsciiDigit)
+                && (code.StartsWith("978", StringComparison.Ordinal) || code.StartsWith("979", StringComparison.Ordinal));
+            string isbnClause = bookCode ? " OR " + IsbnMatch("searchIsbn") : "";
+            if (bookCode)
+                query = query.WithParam("searchIsbn", code);
             query = query
                 .AndWhere(
                     "(toLower(coalesce(item.title, '')) CONTAINS toLower($search)"
                         + " OR toLower(coalesce(item.subtitle, '')) CONTAINS toLower($search)"
-                        + " OR any(entry IN coalesce(item.authors, []) WHERE toLower(entry) CONTAINS toLower($search)))"
+                        + " OR any(entry IN coalesce(item.authors, []) WHERE toLower(entry) CONTAINS toLower($search))"
+                        + isbnClause + ")"
                 )
                 .WithParam("search", search.Trim());
         }
@@ -95,8 +110,8 @@ public sealed class LibraryRepository : ILibraryRepository
         if (!string.IsNullOrWhiteSpace(isbn))
         {
             query = query
-                .AndWhere("(item.isbn10 = $isbn OR item.isbn13 = $isbn)")
-                .WithParam("isbn", isbn.Trim());
+                .AndWhere(IsbnMatch("isbn"))
+                .WithParam("isbn", CompactIsbn(isbn));
         }
         if (!string.IsNullOrWhiteSpace(issn))
         {

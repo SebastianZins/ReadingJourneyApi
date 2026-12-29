@@ -21,6 +21,30 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
     private readonly IMongoDatabase database = mongo.CreateDatabase();
 
     [Theory]
+    [InlineData("978-0-441-17271-9")]
+    [InlineData("9780441172719")]
+    public async Task SearchesStoredIsbnWithOrWithoutSeparators(string search)
+    {
+        var graph = new GraphTestExecutor(GraphTestExecutor.LibraryRow(
+            new() { ["bookId"] = BookId, ["isbN13"] = "9780441172719" },
+            new() { ["status"] = "READING" }
+        ));
+        await using WebApplication app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        await AuthenticateWithXsrf(client);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            Root + "books", new { search, status = EReadingStatus.READING }
+        );
+        response.EnsureSuccessStatusCode();
+        Assert.Contains("\"isbn13\":\"9780441172719\"", await response.Content.ReadAsStringAsync());
+        GraphCommand query = Assert.Single(graph.Commands);
+        Assert.Equal("9780441172719", query.Parameters["searchIsbn"]);
+        Assert.Contains("replace(replace(coalesce(item.isbN13, item.isbn13, ''), '-', ''), ' ', '') = $searchIsbn", query.Text);
+        Assert.Contains("rel.status = $status", query.Text);
+        Assert.Equal("READING", query.Parameters["status"]);
+    }
+
+    [Theory]
     [InlineData("createdAt", "rel.createdAt")]
     [InlineData("updatedAt", "rel.updatedAt")]
     [InlineData("unknown", "rel.createdAt")]
@@ -246,7 +270,8 @@ public sealed class LibraryApiTests(MongoTestFixture mongo) : IClassFixture<Mong
             "item.categories, []) WHERE toLower(entry) CONTAINS toLower($subject)",
             query.Text
         );
-        Assert.Contains("(item.isbn10 = $isbn OR item.isbn13 = $isbn)", query.Text);
+        Assert.Contains("coalesce(item.isbN13, item.isbn13", query.Text);
+        Assert.Contains("coalesce(item.isbN10, item.isbn10", query.Text);
         Assert.Contains("item.issn, '')) CONTAINS toLower($issn)", query.Text);
         Assert.Contains("rel.status = $status", query.Text);
         Assert.Equal("de", query.Parameters["language"]);

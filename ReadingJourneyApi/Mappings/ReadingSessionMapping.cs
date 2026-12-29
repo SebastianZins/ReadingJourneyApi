@@ -19,7 +19,8 @@ public static class ReadingSessionMapping
             session.SessionEnd,
             session.SessionEndPage,
             session.PagesRead,
-            session.CycleId
+            session.CycleId,
+            session.ExcludeFromStatistics
         );
     }
 
@@ -39,6 +40,7 @@ public static class ReadingSessionMapping
             SessionEndPage = sessionDto.SessionEndPage,
             PagesRead = sessionDto.PagesRead,
             CycleId = sessionDto.CycleId,
+            ExcludeFromStatistics = sessionDto.ExcludeFromStatistics,
         };
     }
 }

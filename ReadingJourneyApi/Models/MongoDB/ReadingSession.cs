@@ -13,6 +13,7 @@ namespace ReadingJourneyApi.Models.MongoDB
         public long? SessionEnd { get; set; } = null;
         public int? SessionEndPage { get; set; } = null;
         public int PagesRead { get; set; }
+        public bool ExcludeFromStatistics { get; set; }
         public Guid? CycleId { get; set; }
     }
 }
