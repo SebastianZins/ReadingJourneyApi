@@ -26,6 +26,45 @@ public class ReadingStatisticsTests
         };
 
     [Fact]
+    public void GenresShareEachTitleAndAuthorNamesAreDeduplicated()
+    {
+        var book = Tuple.Create(new LibraryItem
+        {
+            BookId = "A", TotalPages = 200, Authors = ["Ada", " ada ", "Ben"],
+            Categories = ["Fantasy / Urban", "Fantasy > Epic", "Fantasy / Urban", "Drama"]
+        }, new HasInLibrary());
+        ReadingCycle first = new() { BookId = "A", CreatedAt = 1, Status = EReadingStatus.FINISHED };
+        ReadingCycle repeat = new() { BookId = "A", CreatedAt = 2 };
+        var session = Session(repeat, "2026-01-05T09:00Z", 60, 100);
+        var all = ReadingStatistics.Calculate([book], [repeat, first], [session], Berlin, Now, null, null);
+        var profile = all.Current.Profile;
+        Assert.Equal(1, profile.FirstReads);
+        Assert.Equal(1, profile.Rereads);
+        Assert.Equal(200, profile.MeanLength);
+        Assert.Equal(2, profile.Authors.Length);
+        Assert.Equal(1, profile.Genres.Sum(x => x.Total.Titles));
+        Assert.Equal(1.5, profile.Genres.Sum(x => x.Total.Books));
+        Assert.Equal(3600000, profile.Genres.Sum(x => x.Total.Milliseconds));
+        Assert.Equal(75, profile.Genres.Single(x => x.Total.Name == "Fantasy").Children.First().Pages);
+        var month = ReadingStatistics.Calculate([book], [repeat, first], [session], Berlin, Now, 2026, 1);
+        Assert.Equal(0, month.Current.Profile.FirstReads);
+        Assert.Equal(1, month.Current.Profile.Rereads);
+        Assert.Equal(100, month.Current.Profile.Lengths.Single().Pages);
+    }
+
+    [Fact]
+    public void ComparisonCanTargetSameMonthLastYearAndEndsAtSameDay()
+    {
+        ReadingCycle cycle = new() { BookId = "A" };
+        var a = Session(cycle, "2025-01-10T09:00Z", 60, 30);
+        var b = Session(cycle, "2025-01-11T09:00Z", 60, 50);
+        var result = ReadingStatistics.Calculate([Book], [cycle], [a, b], Berlin, Now, 2026, 1, 12);
+        Assert.Equal(30, result.Previous!.Total.Pages);
+        Assert.Equal(30, result.Previous.Profile.Genres.Single().Total.Pages);
+        Assert.Empty(result.Current.Profile.Genres);
+    }
+
+    [Fact]
     public void LocalMidnightSplitsVolumesButNotSessionRecords()
     {
         ReadingCycle cycle = new() { BookId = "A", Status = EReadingStatus.FINISHED };

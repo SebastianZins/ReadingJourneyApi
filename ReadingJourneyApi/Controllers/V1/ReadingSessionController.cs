@@ -1,3 +1,4 @@
+using ReadingJourneyApi.Models.MongoDB;
 using ReadingJourneyApi.DTOs.V1.Library;
 using ReadingJourneyApi.Enums;
 using ReadingJourneyApi.Services;
@@ -26,6 +27,7 @@ public sealed class ReadingSessionController(
         [FromQuery] string zone,
         [FromQuery] int? year,
         [FromQuery] int? month,
+        [FromQuery] int? compare,
         CancellationToken ct
     )
     {
@@ -33,10 +35,28 @@ public sealed class ReadingSessionController(
             || year is < 1970 or > 9998 || month is < 1 or > 12 || (month.HasValue && year == null))
             return BadRequest();
         DateTimeOffset today = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), timeZone);
-        if (year > today.Year || (year == today.Year && month > today.Month))
+        if (year > today.Year || (year == today.Year && month > today.Month) || compare is < 1 or > 120)
             return BadRequest();
         Response.Headers.CacheControl = "private, no-store";
-        return Ok(await statistics.GetAsync(UserHelper.GetUserId(User), timeZone, year, month, ct));
+        return Ok(await statistics.GetAsync(UserHelper.GetUserId(User), timeZone, year, month, compare ?? 1, ct));
+    }
+
+    [HttpPut("statistics/goals")]
+    public async Task<IActionResult> SaveGoals(
+        [FromServices] ReadingStatistics statistics,
+        [FromQuery] int year,
+        [FromQuery] int? month,
+        [FromBody] ReadingGoals goals,
+        CancellationToken ct
+    )
+    {
+        if (year is < 1970 or > 9998 || month is < 1 or > 12
+            || goals.Books is <= 0 || goals.Pages is <= 0 || goals.Minutes is <= 0 or > 1440
+            || goals.Days is <= 0 || goals.Days > (month.HasValue ? DateTime.DaysInMonth(year, month.Value)
+                : DateTime.IsLeapYear(year) ? 366 : 365))
+            return BadRequest();
+        await statistics.SaveGoalsAsync(UserHelper.GetUserId(User), year, month, goals, ct);
+        return NoContent();
     }
 
     [HttpGet("statistics/day")]

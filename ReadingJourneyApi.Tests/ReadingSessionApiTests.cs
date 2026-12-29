@@ -517,6 +517,28 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
     }
 
     [Fact]
+    public async Task GoalsAreScopedToTheSignedInAccountAndPeriod()
+    {
+        await using var app = await StartApi(new GraphTestExecutor(), database);
+        using HttpClient client = app.GetTestClient();
+        const string write = Root + "/statistics/goals?year=2024";
+        const string read = Root + "/statistics?zone=UTC&year=2024";
+        await AuthenticateWithXsrf(client);
+        var year = new ReadingGoals(30, 5000, 15, 200);
+        var month = new ReadingGoals(3, 300, 10, 29);
+        (await client.PutAsJsonAsync(write, year)).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync(write + "&month=2", month)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(write + "&month=2", new { days = 30 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(write, new { minutes = -1 })).StatusCode);
+        Assert.Equal(month, (await client.GetFromJsonAsync<StatisticsResult>(read + "&month=2"))!.Goals);
+        (await client.PutAsJsonAsync(write + "&month=2", new ReadingGoals())).EnsureSuccessStatusCode();
+        Assert.Null((await client.GetFromJsonAsync<StatisticsResult>(read + "&month=2"))!.Goals);
+        Assert.Equal(year, (await client.GetFromJsonAsync<StatisticsResult>(read))!.Goals);
+        var settings = await new MongoContext(database).UserSettings.Find(x => x.UserId == OwnerId).SingleAsync();
+        Assert.Single(settings.ReadingGoals);
+    }
+
+    [Fact]
     public async Task StatisticsRespectOwnerInitialBalanceCorrectionsAndExclusions()
     {
         var graph = new GraphTestExecutor(GraphTestExecutor.LibraryRow(
