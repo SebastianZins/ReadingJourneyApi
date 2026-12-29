@@ -15,6 +15,14 @@ public sealed class CredentialRepository(MongoContext db, TimeProvider clock)
         return await One(x => x.UserId == userId, ct);
     }
 
+    /// <inheritdoc/>
+    public Task<Credential?> RotateStamp(Credential current, CancellationToken ct) =>
+        Change(
+            x => x.Id == current.Id && x.SecurityStamp == current.SecurityStamp,
+            Builders<Credential>.Update.Set(x => x.SecurityStamp, Guid.CreateVersion7()),
+            ct
+        );
+
     /// <summary>Replaces password data when the current security stamp still matches.</summary>
     public async Task<Credential?> ReplacePassword(
         Credential current,

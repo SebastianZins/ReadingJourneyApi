@@ -177,6 +177,50 @@ public class AuthenticationTests : IDisposable
         Assert.Equal(0, await database.GetCollection<Session>("sessions").CountDocumentsAsync(_ => true));
     }
     [Fact]
+    public async Task EnablingMfaRequiresPasswordAndConfirmedEnrollmentAndRevokesSessions()
+    {
+        await Seed();
+        await store.Create("Alex", "a@example.org", Password, null);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Post("mfa/prepare")).StatusCode);
+        await Login();
+        var response = await Post("mfa/prepare");
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        var setup = (await response.Content.ReadFromJsonAsync<EnrollmentDto>())!;
+        Totp totp = new(Base32Encoding.ToBytes(setup.Secret));
+        var input = new MfaChangeDto(true, Password, totp.ComputeTotp(), setup.Ticket);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("mfa/configure", input with { Ticket = "invalid" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("mfa/configure", input with { Password = "invalid" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("mfa/configure", input with { Code = "bad" })).StatusCode);
+        Assert.Equal(0, await database.GetCollection<MfaConfig>("mfaConfigs").CountDocumentsAsync(_ => true));
+        Assert.Equal(HttpStatusCode.NoContent, (await Post("mfa/configure", input)).StatusCode);
+        Assert.Equal(0, await database.GetCollection<Session>("sessions").CountDocumentsAsync(_ => true));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Post("refresh")).StatusCode);
+        Assert.Contains("mfaRequired", await (await Login()).Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Post("mfa/verify", new { input.Code })).StatusCode);
+    }
+
+    [Fact]
+    public async Task DisablingMfaRequiresFreshCodeAndPassword()
+    {
+        await Seed();
+        byte[] key = RandomNumberGenerator.GetBytes(20);
+        await store.Create("Alex", "a@example.org", Password, Base32Encoding.ToString(key));
+        Totp totp = new(key);
+        await Login();
+        DateTime now = DateTime.UtcNow;
+        string code = totp.ComputeTotp(now);
+        Assert.Equal(HttpStatusCode.OK, (await Post("mfa/verify", new { code })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post("mfa/prepare")).StatusCode);
+        var input = new MfaChangeDto(false, Password, code, null);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("mfa/configure", input)).StatusCode);
+        input = input with { Code = totp.ComputeTotp(now.AddSeconds(30)) };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("mfa/configure", input with { Password = "invalid" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Post("mfa/configure", input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Post("refresh")).StatusCode);
+        Assert.Contains("authenticated", await (await Login()).Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task ChallengeAndReplay()
     {
         await Seed();

@@ -127,6 +127,8 @@ public static class SecurityExtensions
                     is "Login"
                         or "Register"
                         or "Verify"
+                        or "PrepareMfa"
+                        or "ConfigureMfa"
                         or "Password";
                 return RateLimitPartition.GetFixedWindowLimiter(
                     $"{ctx.Connection.RemoteIpAddress}:{strict}",

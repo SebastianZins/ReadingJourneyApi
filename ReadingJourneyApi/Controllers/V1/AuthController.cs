@@ -44,6 +44,23 @@ public sealed class AuthController(
         return Respond(await auth.Login(data, Input, ct));
     }
 
+    [Authorize, HttpPost("mfa/prepare")]
+    public async Task<IActionResult> PrepareMfa(CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        EnrollmentDto? setup = await mfa.Prepare(UserHelper.GetUserId(User), ct);
+        return setup == null ? Conflict() : Ok(setup);
+    }
+
+    [Authorize, HttpPost("mfa/configure")]
+    public async Task<IActionResult> ConfigureMfa(MfaChangeDto input, CancellationToken ct)
+    {
+        if (!await mfa.Configure(UserHelper.GetUserId(User), input, ct))
+            return BadRequest();
+        AuthCookies.Clear(Response);
+        return NoContent();
+    }
+
     [AllowAnonymous, HttpPost("mfa/verify")]
     public async Task<IActionResult> Verify(VerifyMfaRequestDto data, CancellationToken ct)
     {
