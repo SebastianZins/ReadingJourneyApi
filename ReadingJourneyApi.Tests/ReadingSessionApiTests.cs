@@ -516,6 +516,35 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         await Check(35, 10, 1, 300);
     }
 
+    [Fact]
+    public async Task StatisticsRespectOwnerInitialBalanceCorrectionsAndExclusions()
+    {
+        var graph = new GraphTestExecutor(GraphTestExecutor.LibraryRow(
+            new() { ["bookId"] = BookId, ["totalPages"] = 500 }
+        ));
+        await using var app = await StartApi(graph, database);
+        using HttpClient client = app.GetTestClient();
+        const string url = Root + "/statistics?zone=UTC";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(url)).StatusCode);
+        await AuthenticateWithXsrf(client);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(url + "&month=3")).StatusCode);
+        await Collection.InsertOneAsync(Session(OtherUserId, BookId, 0, 100000));
+        foreach (ReadingAction action in new ReadingAction[]
+        {
+            new("initial", BookId, Pages: 200),
+            new("manual", BookId, Pages: 50, Start: 0, End: 3600000),
+            new("position", BookId, Pages: 350),
+            new("manual", BookId, Pages: 150, Start: 3600001, End: 7200000, ExcludeFromStatistics: true)
+        })
+            (await client.PostAsJsonAsync(Root + "/action", action)).EnsureSuccessStatusCode();
+
+        var result = await client.GetFromJsonAsync<StatisticsResult>(url);
+        Assert.Equal(new StatisticsPoint(250, 3600000, 0.5, 50), result!.Current.Total);
+        Assert.Equal(200, result.Current.Untracked);
+        var month = await client.GetFromJsonAsync<StatisticsResult>(url + "&year=1970&month=1");
+        Assert.Equal(new StatisticsPoint(50, 3600000, 0.1, 50), month!.Current.Total);
+    }
+
     private IMongoCollection<ReadingSession> Collection => new MongoContext(database).Collection<ReadingSession>("readingSessions");
 
     private static string SessionUrl(Guid id) => $"{Root}?sessionId={id}";

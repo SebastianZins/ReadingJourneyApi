@@ -19,6 +19,26 @@ public sealed class ReadingSessionController(
     public async Task<ActionResult<ReadingHomeDto>> Home(CancellationToken ct) =>
         Ok(await workflow.HomeAsync(UserHelper.GetUserId(User), ct));
 
+    [HttpGet("statistics")]
+    public async Task<ActionResult<StatisticsResult>> Statistics(
+        [FromServices] ReadingStatistics statistics,
+        [FromServices] TimeProvider clock,
+        [FromQuery] string zone,
+        [FromQuery] int? year,
+        [FromQuery] int? month,
+        CancellationToken ct
+    )
+    {
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(zone, out TimeZoneInfo? timeZone)
+            || year is < 1970 or > 9998 || month is < 1 or > 12 || (month.HasValue && year == null))
+            return BadRequest();
+        DateTimeOffset today = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), timeZone);
+        if (year > today.Year || (year == today.Year && month > today.Month))
+            return BadRequest();
+        Response.Headers.CacheControl = "private, no-store";
+        return Ok(await statistics.GetAsync(UserHelper.GetUserId(User), timeZone, year, month, ct));
+    }
+
     [HttpGet("summary")]
     public async Task<IActionResult> Summary([FromQuery] string? bookId, CancellationToken ct) =>
         Ok(await workflow.SummaryAsync(UserHelper.GetUserId(User), bookId, ct));

@@ -195,6 +195,13 @@ public sealed class ReadingWorkflow(
         int total = entry.Item1.TotalPages;
         switch (action)
         {
+            case "initial":
+                Require(previous == null && edge.Status != EReadingStatus.FINISHED && active?.BookId != book);
+                Require(command.Pages >= 0 && (total <= 0 || command.Pages <= total));
+                Require(!await sessions.Find(x => x.UserId == user && x.BookId == book).AnyAsync(ct));
+                cycle.InitialPage = cycle.ReadPages = command.Pages!.Value;
+                cycle.Status = EReadingStatus.READING;
+                break;
             case "position":
                 if (active?.BookId == book)
                     throw new ReadingConflict();
@@ -208,6 +215,23 @@ public sealed class ReadingWorkflow(
             case "start":
                 if (active != null)
                     throw new ReadingConflict();
+                // Preserve an imported reading before replacing the library edge on reread.
+                if (reset && latest == null)
+                {
+                    await cycles.InsertOneAsync(new ReadingCycle
+                    {
+                        UserId = user,
+                        BookId = book,
+                        CreatedAt = now - 1,
+                        Status = edge.Status,
+                        InitialPage = edge.ReadPages,
+                        ReadPages = edge.ReadPages,
+                        Started = edge.Started ?? now,
+                        Finished = edge.Finished,
+                        InitialDuration = edge.TotalReadingTime ?? 0,
+                        TotalReadingTime = edge.TotalReadingTime ?? 0
+                    }, cancellationToken: ct);
+                }
                 cycle.Status = EReadingStatus.READING;
                 cycle.Finished = null;
                 await sessions.InsertOneAsync(new ReadingSession

@@ -1,0 +1,101 @@
+using ReadingJourneyApi.Enums;
+using ReadingJourneyApi.Models.Memgraph.Nodes;
+using ReadingJourneyApi.Models.Memgraph.Relationships;
+using ReadingJourneyApi.Models.MongoDB;
+using ReadingJourneyApi.Services;
+using Xunit;
+
+namespace ReadingJourneyApi.Tests;
+
+public class ReadingStatisticsTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 1, 10, 12, 0, 0, TimeSpan.Zero);
+    private static readonly TimeZoneInfo Berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+    private static readonly Tuple<LibraryItem, HasInLibrary> Book = new(
+        new() { BookId = "A", TotalPages = 100, Title = "Test" }, new()
+    );
+
+    private static ReadingSession Session(ReadingCycle cycle, string date, int minutes, int pages) =>
+        new()
+        {
+            CycleId = cycle.Id,
+            BookId = "A",
+            SessionStart = DateTimeOffset.Parse(date).ToUnixTimeMilliseconds(),
+            SessionEnd = DateTimeOffset.Parse(date).AddMinutes(minutes).ToUnixTimeMilliseconds(),
+            PagesRead = pages
+        };
+
+    [Fact]
+    public void LocalMidnightSplitsVolumesButNotSessionRecords()
+    {
+        ReadingCycle cycle = new() { BookId = "A", Status = EReadingStatus.FINISHED };
+        var session = Session(cycle, "2025-12-31T22:45Z", 60, 100);
+        var stats = ReadingStatistics.Calculate([Book], [cycle], [session], Berlin, Now, 2026, 1);
+        Assert.Equal(new StatisticsPoint(75, 2700000, .75, 100), stats.Current.Total);
+        Assert.Equal(1, stats.Current.Finished);
+        Assert.Null(stats.Current.Sessions.Pages);
+        Assert.Equal(75, stats.Current.Days.Pages!.Pages);
+        Assert.Equal(10, stats.Previous!.Points.Length);
+        Assert.Equal(0, stats.Previous.Total.Pages);
+        var past = ReadingStatistics.Calculate([Book], [cycle], [session], Berlin, Now, 2025, null);
+        Assert.Equal(25, past.Current.Total.Pages);
+        Assert.Equal(100, past.Current.Sessions.Pages!.Pages);
+        Assert.Equal(0, past.Current.Finished);
+    }
+
+    [Fact]
+    public void ExcludedFinishNeverBecomesAnImportedBook()
+    {
+        ReadingCycle cycle = new() { BookId = "A", Status = EReadingStatus.FINISHED, ReadPages = 100 };
+        var session = Session(cycle, "2026-01-02T10:00Z", 60, 100);
+        session.ExcludeFromStatistics = true;
+        var stats = ReadingStatistics.Calculate([Book], [cycle], [session], Berlin, Now, null, null);
+        Assert.Equal(new StatisticsPoint(0, 0, 0, null), stats.Current.Total);
+        Assert.Equal(0, stats.Current.Finished);
+    }
+
+    [Fact]
+    public void RereadsAreCappedIndividuallyAndTempoUsesWeightedTime()
+    {
+        ReadingCycle cycle = new() { BookId = "A", InitialPage = 50 };
+        ReadingCycle first = new() { BookId = "A", Status = EReadingStatus.FINISHED };
+        var a = Session(cycle, "2026-01-02T10:00Z", 5, 10);
+        var b = Session(cycle, "2026-01-03T10:00Z", 120, 60);
+        var stats = ReadingStatistics.Calculate([Book], [first, cycle], [a, b], Berlin, Now, null, null);
+        Assert.Equal(new StatisticsPoint(220, 7500000, 2, 33.6), stats.Current.Total);
+        Assert.Equal(1, stats.Current.Titles);
+        Assert.Equal(30, stats.Current.Sessions.Speed!.Speed);
+        Assert.Equal(35, stats.Current.PerReadingDay);
+        Assert.Equal(70d / 9, stats.Current.PerCalendarDay);
+        Assert.Equal(1, stats.Current.FirstMonth);
+    }
+
+    [Fact]
+    public void ImportedBooksAndUnknownLengthsNeverInventTimedPages()
+    {
+        Tuple<LibraryItem, HasInLibrary> paused = new(
+            new() { BookId = "B", TotalPages = 200 },
+            new() { Status = EReadingStatus.PAUSED, ReadPages = 50 }
+        );
+        Tuple<LibraryItem, HasInLibrary> finished = new(
+            new() { BookId = "C" }, new() { Status = EReadingStatus.FINISHED }
+        );
+        var stats = ReadingStatistics.Calculate([paused, finished], [], [], Berlin, Now, null, null);
+        Assert.Equal(new StatisticsPoint(50, 0, 1.25, null), stats.Current.Total);
+        Assert.Null(stats.Current.PerCalendarDay);
+        Assert.Equal(1, stats.Current.Finished);
+        Assert.Equal(0, stats.Current.Points.Single().Books);
+    }
+
+    [Fact]
+    public void SpringClockChangeAndYearBoundaryUseLocalCalendarDays()
+    {
+        ReadingCycle cycle = new() { BookId = "A" };
+        var session = Session(cycle, "2025-03-29T22:00Z", 1440, 96);
+        var stats = ReadingStatistics.Calculate([Book], [cycle], [session], Berlin, Now, 2025, 3);
+        Assert.Equal(4, stats.Current.Points[28].Pages);
+        Assert.Equal(92, stats.Current.Points[29].Pages);
+        Assert.Equal(0, stats.Current.Points[30].Pages);
+        Assert.Equal(28, stats.Previous!.Points.Length);
+    }
+}
