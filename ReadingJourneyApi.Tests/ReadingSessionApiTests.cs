@@ -541,8 +541,22 @@ public sealed class ReadingSessionApiTests(MongoTestFixture mongo)
         var result = await client.GetFromJsonAsync<StatisticsResult>(url);
         Assert.Equal(new StatisticsPoint(250, 3600000, 0.5, 50), result!.Current.Total);
         Assert.Equal(200, result.Current.Untracked);
+        var detail = await client.GetFromJsonAsync<DayEntry[]>(Root + "/statistics/day?zone=UTC&date=1970-01-01");
+        Assert.Equal(50, Assert.Single(detail!).Pages);
         var month = await client.GetFromJsonAsync<StatisticsResult>(url + "&year=1970&month=1");
         Assert.Equal(new StatisticsPoint(50, 3600000, 0.1, 50), month!.Current.Total);
+
+        ReadingSession midnight = Session(OwnerId, BookId, 84600000, 88200000);
+        midnight.PagesRead = 20;
+        await Collection.InsertOneAsync(midnight);
+        var split = await client.GetFromJsonAsync<DayEntry[]>(Root + "/statistics/day?zone=UTC&date=1970-01-02");
+        DayEntry entry = Assert.Single(split!);
+        Assert.Equal(10, entry.Pages);
+        Assert.Equal(86400000, entry.Start);
+        Assert.True(entry.Continued);
+        Assert.False(entry.Continues);
+        var updated = await client.GetFromJsonAsync<StatisticsResult>(url + "&year=1970&month=1");
+        Assert.Equal(new StatisticsPoint(70, 7200000, 0.14, 35), updated!.Current.Total);
     }
 
     private IMongoCollection<ReadingSession> Collection => new MongoContext(database).Collection<ReadingSession>("readingSessions");

@@ -39,6 +39,20 @@ public sealed class ReadingSessionController(
         return Ok(await statistics.GetAsync(UserHelper.GetUserId(User), timeZone, year, month, ct));
     }
 
+    [HttpGet("statistics/day")]
+    public async Task<ActionResult<DayEntry[]>> Day(
+        [FromServices] ReadingStatistics statistics,
+        [FromQuery] string zone,
+        [FromQuery] DateOnly date,
+        CancellationToken ct
+    )
+    {
+        if (date.Year is < 1969 or > 9998 || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out TimeZoneInfo? timeZone))
+            return BadRequest();
+        Response.Headers.CacheControl = "private, no-store";
+        return Ok(await statistics.DayAsync(UserHelper.GetUserId(User), timeZone, date, ct));
+    }
+
     [HttpGet("summary")]
     public async Task<IActionResult> Summary([FromQuery] string? bookId, CancellationToken ct) =>
         Ok(await workflow.SummaryAsync(UserHelper.GetUserId(User), bookId, ct));

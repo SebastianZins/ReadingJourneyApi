@@ -13,7 +13,7 @@ public sealed record ReadingRecords(ReadingRecord? Pages, ReadingRecord? Duratio
 public sealed record StatisticsPeriod(
     StatisticsPoint Total, int Finished, int Titles, int Untracked, int UnknownLengths,
     int FirstYear, int? FirstMonth, double? PerReadingDay, double? PerCalendarDay,
-    StatisticsPoint[] Points, ReadingRecords Sessions, ReadingRecords Days
+    StatisticsPoint[] Points, ReadingRecords Sessions, ReadingRecords Days, ReadingHabits? Habits
 );
 public sealed record StatisticsResult(StatisticsPeriod Current, StatisticsPeriod? Previous);
 
@@ -31,6 +31,46 @@ public sealed class ReadingStatistics(MongoContext db, ILibraryRepository librar
             .Find(x => x.UserId == user && x.SessionEnd != null)
             .ToListAsync(ct);
         return Calculate(entries, cycles, sessions, zone, clock.GetUtcNow(), year, month);
+    }
+
+    private static long Midnight(DateOnly day, TimeZoneInfo zone)
+    {
+        DateTime local = day.ToDateTime(TimeOnly.MinValue);
+        while (zone.IsInvalidTime(local))
+            local = local.AddMinutes(1);
+        TimeSpan offset = zone.IsAmbiguousTime(local)
+            ? zone.GetAmbiguousTimeOffsets(local).Max() : zone.GetUtcOffset(local);
+        return new DateTimeOffset(local, offset).ToUnixTimeMilliseconds();
+    }
+
+    public async Task<DayEntry[]> DayAsync(Guid user, TimeZoneInfo zone, DateOnly day, CancellationToken ct)
+    {
+        long from = Midnight(day, zone);
+        long to = Midnight(day.AddDays(1), zone);
+        var rows = await db.Collection<ReadingSession>("readingSessions")
+            .Find(x => x.UserId == user && !x.ExcludeFromStatistics && x.SessionStart < to
+                && x.SessionEnd != null && x.SessionEnd >= from)
+            .SortBy(x => x.SessionStart)
+            .ToListAsync(ct);
+        if (rows.Count == 0)
+            return [];
+        var entries = await library.GetLibraryItemsAsync(
+            ct, user, orderBy: null, ids: rows.Select(x => x.BookId).Distinct().ToList()
+        );
+        var titles = entries.ToDictionary(x => x.Item1.BookId, x => x.Item1.Title);
+        List<DayEntry> result = [];
+        foreach (ReadingSession row in rows)
+        {
+            long stop = row.SessionEnd!.Value;
+            if (stop < row.SessionStart || (stop == from && row.SessionStart < from))
+                continue;
+            long start = Math.Max(from, row.SessionStart);
+            long end = Math.Min(to, stop);
+            double ratio = stop == row.SessionStart ? 1 : (end - start) / (double)(stop - row.SessionStart);
+            result.Add(new(row.BookId, titles.GetValueOrDefault(row.BookId) ?? "", start, end,
+                Math.Max(0, row.PagesRead) * ratio, row.SessionStart < from, stop > to));
+        }
+        return result.ToArray();
     }
 
     private sealed class Bucket
@@ -105,7 +145,7 @@ public sealed class ReadingStatistics(MongoContext db, ILibraryRepository librar
             rows.Where(x => x.Milliseconds >= 600000 && x.Pages >= 5).MaxBy(x => x.Speed)
         );
 
-        public StatisticsPeriod Result()
+        public StatisticsPeriod Result(DateOnly today, HabitAccumulator? habits = null)
         {
             DateOnly first = start ?? days.Keys.FirstOrDefault(end);
             int MonthsSinceFirst(DateOnly d) => (d.Year - first.Year) * 12 + d.Month - first.Month;
@@ -129,7 +169,8 @@ public sealed class ReadingStatistics(MongoContext db, ILibraryRepository librar
                 useMonths ? first.Month : null,
                 days.Count == 0 ? null : tracked / days.Count,
                 days.Count == 0 ? null : tracked / (end.DayNumber - first.DayNumber + 1),
-                points.Select(x => x.Point).ToArray(), Best(sessions), Best(records));
+                points.Select(x => x.Point).ToArray(), Best(sessions), Best(records),
+                habits?.Result(first, end, today, records, sessions));
         }
     }
 
@@ -156,6 +197,7 @@ public sealed class ReadingStatistics(MongoContext db, ILibraryRepository librar
             ? new(Shift(start.Value, -1), ongoing ? Shift(today, -1) : start.Value.AddDays(-1), month.HasValue)
             : null;
         Period[] periods = previous == null ? [current] : [current, previous];
+        HabitAccumulator habits = new(zone);
 
         var books = entries.ToDictionary(x => x.Item1.BookId, x => x.Item1);
         var byBook = cycles.ToLookup(x => x.BookId);
@@ -201,19 +243,18 @@ public sealed class ReadingStatistics(MongoContext db, ILibraryRepository librar
                     long next = stop;
                     if (date != Local(stop))
                     {
-                        DateTime midnight = date.AddDays(1).ToDateTime(TimeOnly.MinValue);
-                        while (zone.IsInvalidTime(midnight))
-                            midnight = midnight.AddMinutes(1);
-                        next = Math.Min(stop, new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(midnight, zone)).ToUnixTimeMilliseconds());
+                        next = Math.Min(stop, Midnight(date.AddDays(1), zone));
                     }
                     double ratio = duration == 0 ? 1 : (next - cursor) / (double)duration;
+                    if (current.Contains(date))
+                        habits.Add(date, cursor, next, pages * ratio, cursor == row.SessionStart);
                     foreach (Period period in periods)
                         period.Add(id, date, pages * ratio, next - cursor, share * ratio, complete && next == stop, length);
                     cursor = next;
                 } while (cursor < stop);
             }
         }
-        return new(current.Result(), previous?.Result());
+        return new(current.Result(today, habits), previous?.Result(today));
     }
 
     private static double Fraction(int pages, int length) => length > 0 ? Math.Clamp((double)pages / length, 0, 1) : 0;

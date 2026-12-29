@@ -35,6 +35,10 @@ public class ReadingStatisticsTests
         Assert.Equal(1, stats.Current.Finished);
         Assert.Null(stats.Current.Sessions.Pages);
         Assert.Equal(75, stats.Current.Days.Pages!.Pages);
+        var habits = stats.Current.Habits!;
+        Assert.Equal(0, habits.Summary.Count);
+        Assert.Equal(new Activity(0, 75, 2700000), Assert.Single(habits.Calendar).Activity);
+        Assert.Equal(new HourActivity(3, 0, new(0, 75, 2700000)), Assert.Single(habits.Hours));
         Assert.Equal(10, stats.Previous!.Points.Length);
         Assert.Equal(0, stats.Previous.Total.Pages);
         var past = ReadingStatistics.Calculate([Book], [cycle], [session], Berlin, Now, 2025, null);
@@ -97,5 +101,32 @@ public class ReadingStatisticsTests
         Assert.Equal(92, stats.Current.Points[29].Pages);
         Assert.Equal(0, stats.Current.Points[30].Pages);
         Assert.Equal(28, stats.Previous!.Points.Length);
+        Assert.DoesNotContain(stats.Current.Habits!.Hours, h => h.Weekday == 6 && h.Hour == 2);
+        Assert.Equal(86400000, stats.Current.Habits.Hours.Sum(h => h.Activity.Milliseconds));
+    }
+
+    [Fact]
+    public void HabitsSplitHoursCountStartsOnceAndMeasureOnlyIncludedSessions()
+    {
+        ReadingCycle cycle = new() { BookId = "A" };
+        var a = Session(cycle, "2026-01-05T09:50Z", 80, 80);
+        var b = Session(cycle, "2026-01-06T09:00Z", 10, 20);
+        var c = Session(cycle, "2026-01-09T09:00Z", 90, 60);
+        var d = Session(cycle, "2026-01-09T12:00Z", 5, 10);
+        var excluded = Session(cycle, "2026-01-07T09:00Z", 12, 9);
+        excluded.ExcludeFromStatistics = true;
+        var stats = ReadingStatistics.Calculate([Book], [cycle], [a, b, c, d, excluded], Berlin, Now, 2026, 1);
+        var habits = stats.Current.Habits!;
+        Assert.Equal(3, habits.Calendar.Length);
+        Assert.Equal(2, habits.Longest);
+        Assert.Equal(1, habits.Streak);
+        Assert.Equal(4, habits.Summary.Count);
+        Assert.Equal(45 * 60000, habits.Summary.MedianTime);
+        Assert.Equal(40, habits.Summary.MedianPages);
+        Assert.Equal(42.5, habits.Summary.MeanPages);
+        Assert.Equal([1, 1, 0, 0, 0, 1, 1], habits.Summary.Histogram);
+        Assert.Equal(4, habits.Hours.Sum(x => x.Activity.Sessions));
+        Assert.Equal(new Activity(0, 60, 3600000), habits.Hours.Single(x => x.Weekday == 0 && x.Hour == 11).Activity);
+        Assert.Null(stats.Previous!.Habits);
     }
 }
